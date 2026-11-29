@@ -6,7 +6,7 @@ backend/.env
 backend/.venv1/
 backend/data/policies/
 Frontend/.env
-# Logs
+
 logs
 *.log
 npm-debug.log*
