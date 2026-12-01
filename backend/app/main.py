@@ -460,20 +460,7 @@ async def create_employee(emp: EmployeeCreate):
         "status": "Active",
     })
 
-    welcome_body = (
-        f"Welcome to Innvoix Systems, {emp.name}!\n\n"
-        f"We are thrilled to have you join our {emp.department} team.\n\n"
-        f"Here are your portal login credentials:\n"
-        f"Employee ID: {new_emp_id}\n"
-        f"Email: {emp.email}\n"
-        f"Temporary Password: {emp.password}\n\n"
-        f"Please log in to the Innvoix HR Portal and update your password from Settings.\n\n"
-        f"Warm regards,\n"
-        f"Innvoix HR Team"
-    )
-    send_standard_email(emp.email, f"Welcome to Innvoix Systems, {emp.name}!", welcome_body)
-
-    return {"status": "success", "message": "Employee created and welcome email sent.", "data": user_doc}
+    return {"status": "success", "message": "Employee created successfully.", "data": user_doc}
 
 @app.put("/api/employees/{user_id}")
 async def update_employee(user_id: str, emp: EmployeeUpdate):
@@ -512,24 +499,7 @@ async def delete_employee(user_id: str):
     if existing.get("employee_id"):
         await db["employees"].delete_one({"employee_id": existing["employee_id"]})
 
-    if existing.get("email"):
-        farewell_body = (
-            f"Dear {existing.get('name', 'Team Member')},\n\n"
-            f"Thank you for everything you have contributed during your time with Innvoix Systems. "
-            f"Your dedication, collaboration, and hard work in the {existing.get('department', 'team')} department "
-            f"have made a lasting impact on all of us.\n\n"
-            f"As you step into your next chapter, we want you to know how much we appreciate the time we shared "
-            f"and wish you continued growth, happiness, and success in all your future endeavors.\n\n"
-            f"With heartfelt gratitude and warm wishes,\n"
-            f"Innvoix HR & Leadership Team"
-        )
-        send_standard_email(
-            existing["email"],
-            "Thank You & Warmest Wishes from Innvoix Systems",
-            farewell_body,
-        )
-
-    return {"status": "success", "message": "Employee deleted and farewell email sent."}
+    return {"status": "success", "message": "Employee deleted successfully."}
 
 # ==========================================
 # 5. AGENTIC CHAT ENDPOINT

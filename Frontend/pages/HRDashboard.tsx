@@ -395,7 +395,7 @@ const AllEmployees = ({
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  const [formData, setFormData] = useState({
+  const defaultCreateForm = {
     name: '',
     email: '',
     password: '1234',
@@ -404,7 +404,19 @@ const AllEmployees = ({
     casual_leaves_left: 12,
     sick_leaves_left: 10,
     onboarding_status: 'Completed',
-  });
+  };
+
+  const getSavedCreateDraft = () => {
+    try {
+      const raw = sessionStorage.getItem('add_employee_draft');
+      if (raw) return { ...defaultCreateForm, ...JSON.parse(raw) };
+    } catch {
+      // ignore storage errors
+    }
+    return defaultCreateForm;
+  };
+
+  const [formData, setFormData] = useState(getSavedCreateDraft);
 
   const loadEmps = async () => {
     setLoading(true);
@@ -424,17 +436,22 @@ const AllEmployees = ({
     loadEmps();
   }, []);
 
-  const openCreateModal = () => {
-    setFormData({
-      name: '',
-      email: '',
-      password: '1234',
-      department: 'Engineering',
-      role: 'employee',
-      casual_leaves_left: 12,
-      sick_leaves_left: 10,
-      onboarding_status: 'Completed',
+  const updateFormData = (updater: Partial<typeof defaultCreateForm>) => {
+    setFormData((prev: typeof defaultCreateForm) => {
+      const next = { ...prev, ...updater };
+      if (formModalMode === 'create') {
+        try {
+          sessionStorage.setItem('add_employee_draft', JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+      }
+      return next;
     });
+  };
+
+  const openCreateModal = () => {
+    setFormData(getSavedCreateDraft());
     setEditingId(null);
     setFormErrors({});
     setFormModalMode('create');
@@ -518,6 +535,8 @@ const AllEmployees = ({
           sick_leaves_left: Number(formData.sick_leaves_left),
           onboarding_status: formData.onboarding_status,
         });
+        sessionStorage.removeItem('add_employee_draft');
+        setFormData(defaultCreateForm);
         setFeedback({ type: 'success', text: `Employee '${formData.name}' created successfully.` });
       } else if (formModalMode === 'edit' && editingId) {
         await updateEmployee(editingId, {
@@ -861,7 +880,7 @@ const AllEmployees = ({
                       type="text"
                       required
                       value={formData.name}
-                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                      onChange={(e) => updateFormData({ name: e.target.value })}
                       className={`w-full px-3.5 py-2.5 bg-slate-50 border rounded-xl text-sm outline-none focus:border-lime-500 ${formErrors.name ? 'border-red-400' : 'border-slate-200'}`}
                     />
                     {formErrors.name && <p className="text-xs text-red-500 mt-1">{formErrors.name}</p>}
@@ -872,7 +891,7 @@ const AllEmployees = ({
                       type="email"
                       required
                       value={formData.email}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                      onChange={(e) => updateFormData({ email: e.target.value })}
                       className={`w-full px-3.5 py-2.5 bg-slate-50 border rounded-xl text-sm outline-none focus:border-lime-500 ${formErrors.email ? 'border-red-400' : 'border-slate-200'}`}
                     />
                     {formErrors.email && <p className="text-xs text-red-500 mt-1">{formErrors.email}</p>}
@@ -883,7 +902,7 @@ const AllEmployees = ({
                       type="text"
                       required
                       value={formData.department}
-                      onChange={(e) => setFormData({ ...formData, department: e.target.value })}
+                      onChange={(e) => updateFormData({ department: e.target.value })}
                       className={`w-full px-3.5 py-2.5 bg-slate-50 border rounded-xl text-sm outline-none focus:border-lime-500 ${formErrors.department ? 'border-red-400' : 'border-slate-200'}`}
                     />
                     {formErrors.department && <p className="text-xs text-red-500 mt-1">{formErrors.department}</p>}
@@ -892,7 +911,7 @@ const AllEmployees = ({
                     <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Onboarding Status</label>
                     <select
                       value={formData.onboarding_status}
-                      onChange={(e) => setFormData({ ...formData, onboarding_status: e.target.value })}
+                      onChange={(e) => updateFormData({ onboarding_status: e.target.value })}
                       className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-lime-500"
                     >
                       <option value="Completed">Completed</option>
@@ -906,7 +925,7 @@ const AllEmployees = ({
                       min="0"
                       max="60"
                       value={formData.casual_leaves_left}
-                      onChange={(e) => setFormData({ ...formData, casual_leaves_left: Number(e.target.value) })}
+                      onChange={(e) => updateFormData({ casual_leaves_left: Number(e.target.value) })}
                       className={`w-full px-3.5 py-2.5 bg-slate-50 border rounded-xl text-sm outline-none focus:border-lime-500 ${formErrors.casual_leaves_left ? 'border-red-400' : 'border-slate-200'}`}
                     />
                     {formErrors.casual_leaves_left && <p className="text-xs text-red-500 mt-1">{formErrors.casual_leaves_left}</p>}
@@ -918,7 +937,7 @@ const AllEmployees = ({
                       min="0"
                       max="60"
                       value={formData.sick_leaves_left}
-                      onChange={(e) => setFormData({ ...formData, sick_leaves_left: Number(e.target.value) })}
+                      onChange={(e) => updateFormData({ sick_leaves_left: Number(e.target.value) })}
                       className={`w-full px-3.5 py-2.5 bg-slate-50 border rounded-xl text-sm outline-none focus:border-lime-500 ${formErrors.sick_leaves_left ? 'border-red-400' : 'border-slate-200'}`}
                     />
                     {formErrors.sick_leaves_left && <p className="text-xs text-red-500 mt-1">{formErrors.sick_leaves_left}</p>}
@@ -931,7 +950,7 @@ const AllEmployees = ({
                       type="text"
                       required
                       value={formData.password}
-                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                      onChange={(e) => updateFormData({ password: e.target.value })}
                       className={`w-full px-3.5 py-2.5 bg-slate-50 border rounded-xl text-sm outline-none focus:border-lime-500 ${formErrors.password ? 'border-red-400' : 'border-slate-200'}`}
                     />
                     {formErrors.password && <p className="text-xs text-red-500 mt-1">{formErrors.password}</p>}
