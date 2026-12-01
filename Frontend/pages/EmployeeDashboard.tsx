@@ -876,7 +876,7 @@ const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({ onLogout }) => {
     {
       id: 1,
       sender: 'ai',
-      text: 'Hi! 👋 I am your Innvoix HR Assistant.\n\nI can help you with:\n• Checking leave balances\n• Applying for leave\n• Company policies\n\nHow can I help you today?',
+      text: 'Hi! 👋 I am your Innovix HR Assistant.\n\nI can help you with:\n• Checking leave balances\n• Applying for leave\n• Company policies\n\nHow can I help you today?',
     },
   ]);
 

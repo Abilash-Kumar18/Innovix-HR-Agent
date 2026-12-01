@@ -467,7 +467,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
                 <span className="text-xs font-bold uppercase text-slate-400 block">Organization</span>
                 <span className="font-bold text-slate-800 mt-1 flex items-center gap-1.5">
-                  <Building2 size={14} className="text-lime-600" /> Innvoix Systems
+                  <Building2 size={14} className="text-lime-600" /> Innovix Systems
                 </span>
               </div>
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">

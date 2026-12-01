@@ -19,7 +19,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onSelectRole }) => {
         <div className="text-left space-y-6">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-white border border-slate-200 text-slate-600 text-xs font-bold uppercase tracking-wider shadow-sm">
             <Building2 size={14} className="text-slate-800" />
-            Innvoix Enterprise Portal
+            Innovix Enterprise Portal
           </div>
           
           <h1 className="text-5xl font-bold text-slate-900 leading-tight tracking-tight">
@@ -32,7 +32,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onSelectRole }) => {
           </p>
 
           <div className="flex items-center gap-4 text-sm text-slate-400 font-medium pt-4">
-            <span>© 2026 Innvoix Systems</span>
+            <span>© 2026 Innovix Systems</span>
             <span>•</span>
             <span>v2.4.0 (Stable)</span>
           </div>

@@ -227,7 +227,7 @@ const DashboardOverview = ({
     <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-4">
       <div>
         <h2 className="text-xl sm:text-2xl font-bold text-slate-800">Dashboard Overview</h2>
-        <p className="text-sm text-slate-500">Welcome back, here is what's happening across Innvoix HR today.</p>
+        <p className="text-sm text-slate-500">Welcome back, here is what's happening across Innovix HR today.</p>
       </div>
 
       <button
@@ -1420,7 +1420,7 @@ const Profile = ({
             <Briefcase size={14} className="text-lime-600" /> {hrData?.department || 'Human Resources'}
           </span>
           <span className="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-full border border-slate-100">
-            <Mail size={14} className="text-lime-600" /> {hrData?.email || 'hr@innvoix.com'}
+            <Mail size={14} className="text-lime-600" /> {hrData?.email || 'hr@innovix.com'}
           </span>
           {hrData?.employee_id && (
             <span className="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-full border border-slate-100 font-mono">
@@ -1448,7 +1448,7 @@ const Profile = ({
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100">
             <span className="text-xs font-bold uppercase text-slate-400 block">Organization</span>
             <span className="font-bold text-slate-800 mt-1 flex items-center gap-1.5">
-              <Building2 size={14} className="text-lime-600" /> Innvoix Systems
+              <Building2 size={14} className="text-lime-600" /> Innovix Systems
             </span>
           </div>
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100">

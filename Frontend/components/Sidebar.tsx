@@ -64,7 +64,7 @@ const Sidebar: React.FC<SidebarProps> = ({
               I
             </div>
             <h1 className="text-2xl font-bold text-slate-800 tracking-tight whitespace-nowrap">
-              Innvoix HR
+              Innovix HR
             </h1>
           </div>
 

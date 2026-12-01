@@ -82,7 +82,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ role, onLogin, onBack }) => {
           </button>
 
           <div className="relative z-10 mt-8">
-             <h1 className="text-4xl font-bold mb-2">Innvoix HR</h1>
+             <h1 className="text-4xl font-bold mb-2">Innovix HR</h1>
              <p className="text-white/60 text-sm tracking-wide">Next-Gen Agentic Management.</p>
              
              <div className="mt-12">
@@ -131,7 +131,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ role, onLogin, onBack }) => {
                   <Mail size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"/>
                   <input 
                     type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@innvoix.com"
+                    placeholder="name@innovix.com"
                     className="w-full pl-11 pr-4 py-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:border-slate-800 focus:ring-0 transition-colors"
                   />
                 </div>

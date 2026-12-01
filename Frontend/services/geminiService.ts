@@ -3,7 +3,7 @@ import { GoogleGenAI } from "@google/genai";
 import { Employee, LeaveRequest } from "../types";
 
 const HR_SYSTEM_INSTRUCTION = `
-You are the Innvoix HR Agent. You assist HR Managers with workforce data.
+You are the Innovix HR Agent. You assist HR Managers with workforce data.
 Context:
 - Total Employees: 154
 - On Leave Today: 8 (John Doe, Sarah Smith, Michael Chen, etc.)
@@ -14,7 +14,7 @@ Respond professionally and helpfully. Keep answers concise.
 `;
 
 const EMPLOYEE_SYSTEM_INSTRUCTION = `
-You are the Innvoix Employee Assistant. You help employees with personal HR queries.
+You are the Innovix Employee Assistant. You help employees with personal HR queries.
 Policy Info:
 - Casual Leave: 12 days/year
 - Sick Leave: 10 days/year
