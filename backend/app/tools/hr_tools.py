@@ -10,7 +10,9 @@ from googleapiclient.discovery import build
 from email.message import EmailMessage
 import json
 
-load_dotenv()
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+BACKEND_DIR = os.path.dirname(os.path.dirname(CURRENT_DIR))
+load_dotenv(os.path.join(BACKEND_DIR, ".env"))
 
 # --- MONGODB CONNECTION ---
 MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017")
@@ -20,9 +22,6 @@ db = client.innvoix_hr
 # --- GOOGLE CALENDAR AUTH SETUP ---
 SCOPES = ['https://www.googleapis.com/auth/calendar.readonly']
 
-# Dynamically builds the absolute path: tools -> app -> backend -> data -> google_credentials.json
-CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
-BACKEND_DIR = os.path.dirname(os.path.dirname(CURRENT_DIR))
 SERVICE_ACCOUNT_FILE = os.path.join(BACKEND_DIR, 'data', 'google_credentials.json')
 
 
@@ -419,14 +418,15 @@ async def draft_policy_update(policy_title: str, new_rules: str, affected_depart
             
     return f"SUCCESS: Draft for '{policy_title}' saved. Physically emailed {notified_count} employees in the {affected_department} department."
 
-def send_standard_email(to_email: str, subject: str, body: str):
-    """A generic email sender for real cross-system notifications."""
-    sender_email = os.getenv("SENDER_EMAIL") 
-    sender_password = os.getenv("SENDER_PASSWORD")
-    
+def send_email_with_status(to_email: str, subject: str, body: str) -> tuple[bool, str]:
+    """Sends an email via Gmail SMTP (SSL 465 with STARTTLS 587 fallback) and returns (success, detail)."""
+    sender_email = (os.getenv("SENDER_EMAIL") or "").strip()
+    sender_password = (os.getenv("SENDER_PASSWORD") or "").replace(" ", "").strip()
+
     if not sender_email or not sender_password:
-        print("⚠️ Email credentials not set. Skipping real email.")
-        return
+        msg_err = "Email credentials (SENDER_EMAIL / SENDER_PASSWORD) are not set."
+        print(f"⚠️ {msg_err}")
+        return False, msg_err
 
     msg = EmailMessage()
     msg.set_content(body)
@@ -438,8 +438,28 @@ def send_standard_email(to_email: str, subject: str, body: str):
         with smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=10) as smtp:
             smtp.login(sender_email, sender_password)
             smtp.send_message(msg)
-    except Exception as e:
-        print(f"❌ Failed to send email to {to_email}: {e}")
+        print(f"📧 Email sent to {to_email} via SMTP SSL (465)")
+        return True, "Sent via SMTP SSL (465)"
+    except Exception as ssl_err:
+        print(f"⚠️ SMTP SSL 465 failed for {to_email}: {ssl_err}. Trying STARTTLS 587...")
+
+    try:
+        with smtplib.SMTP('smtp.gmail.com', 587, timeout=10) as smtp:
+            smtp.ehlo()
+            smtp.starttls()
+            smtp.ehlo()
+            smtp.login(sender_email, sender_password)
+            smtp.send_message(msg)
+        print(f"📧 Email sent to {to_email} via STARTTLS (587)")
+        return True, "Sent via STARTTLS (587)"
+    except Exception as tls_err:
+        err_msg = f"SMTP delivery failed: {tls_err}"
+        print(f"❌ Failed to send email to {to_email}: {tls_err}")
+        return False, err_msg
+
+def send_standard_email(to_email: str, subject: str, body: str):
+    """A generic email sender for real cross-system notifications."""
+    send_email_with_status(to_email, subject, body)
 
 
 import random

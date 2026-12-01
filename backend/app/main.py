@@ -1,4 +1,5 @@
 import os
+import asyncio
 import random
 import certifi 
 import shutil
@@ -25,7 +26,7 @@ from fastapi.responses import Response, StreamingResponse
 
 # --- Agent Imports ---
 from app.agents.employee_agent import get_agent_response
-from app.tools.hr_tools import get_calendar_service, send_standard_email
+from app.tools.hr_tools import get_calendar_service, send_email_with_status
 
 # Ensure policy data folder exists
 os.makedirs("data/policies", exist_ok=True)
@@ -370,7 +371,17 @@ async def send_password_reset_otp(user_id: str):
         f"This OTP is valid for 10 minutes. If you did not request this, please ignore this email.\n\n"
         f"Regards,\nInnvoix HR Security"
     )
-    send_standard_email(user["email"], "Your Innvoix HR Password Reset OTP", otp_body)
+    sent, detail = await asyncio.to_thread(
+        send_email_with_status,
+        user["email"],
+        "Your Innvoix HR Password Reset OTP",
+        otp_body,
+    )
+    if not sent:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to send OTP email: {detail}",
+        )
     return {"status": "success", "message": f"6-digit OTP sent to {user['email']}."}
 
 @app.post("/api/users/{user_id}/password/verify-otp")
