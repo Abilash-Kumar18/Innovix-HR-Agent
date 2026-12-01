@@ -1,4 +1,5 @@
 import os
+import random
 import certifi 
 import shutil
 import datetime
@@ -24,6 +25,7 @@ from fastapi.responses import Response, StreamingResponse
 
 # --- Agent Imports ---
 from app.agents.employee_agent import get_agent_response
+from app.tools.hr_tools import get_calendar_service, send_standard_email
 
 # Ensure policy data folder exists
 os.makedirs("data/policies", exist_ok=True)
@@ -96,6 +98,51 @@ class TicketCreate(BaseModel):
 class TicketUpdate(BaseModel):
     status: str
 
+class EmployeeCreate(BaseModel):
+    name: str
+    email: str
+    password: str = "1234"
+    department: str = "General"
+    role: str = "employee"
+    casual_leaves_left: int = 12
+    sick_leaves_left: int = 10
+    onboarding_status: str = "Completed"
+
+class EmployeeUpdate(BaseModel):
+    name: str = None
+    email: str = None
+    department: str = None
+    role: str = None
+    casual_leaves_left: int = None
+    sick_leaves_left: int = None
+    onboarding_status: str = None
+
+class ProfileUpdate(BaseModel):
+    name: str = None
+    email: str = None
+    department: str = None
+    phone_number: str = None
+    home_address: str = None
+    emergency_contact: str = None
+    location: str = None
+    bio: str = None
+
+class PasswordUpdate(BaseModel):
+    current_password: str
+    new_password: str
+
+class PasswordOtpVerify(BaseModel):
+    otp: str
+    new_password: str
+
+class PreferencesUpdate(BaseModel):
+    email_notifications: bool = True
+    leave_alerts: bool = True
+    policy_alerts: bool = True
+    timezone: str = "Asia/Kolkata"
+    language: str = "English"
+    compact_sidebar: bool = False
+
 # --- HELPER FUNCTION ---
 def format_mongo_doc(doc):
     """Converts MongoDB ObjectId to a string for JSON serialization."""
@@ -143,20 +190,232 @@ async def get_user_profile(user_id: str):
         user = await db["users"].find_one({"_id": ObjectId(user_id)})
         if not user:
             raise HTTPException(status_code=404, detail="User not found")
+
+        avatar_doc = await db["profile_images"].find_one({"user_id": str(user["_id"])}, {"_id": 1})
         
         user_data = {
             "id": str(user["_id"]),
-            "employee_id": user.get("employee_id", ""),  # <--- NEW: Send official ID to React!
+            "employee_id": user.get("employee_id", ""),
             "name": user.get("name"),
             "role": user.get("role"),
             "department": user.get("department", "General"),
             "email": user.get("email"),
+            "phone_number": user.get("phone_number", ""),
+            "home_address": user.get("home_address", ""),
+            "emergency_contact": user.get("emergency_contact", ""),
+            "location": user.get("location", "Remote"),
+            "bio": user.get("bio", ""),
+            "has_avatar": avatar_doc is not None,
+            "onboarding_status": user.get("onboarding_status", "Completed"),
             "casual_leaves_left": user.get("casual_leaves_left", 0),
-            "sick_leaves_left": user.get("sick_leaves_left", 0)
+            "sick_leaves_left": user.get("sick_leaves_left", 0),
+            "preferences": user.get("preferences", {
+                "email_notifications": True,
+                "leave_alerts": True,
+                "policy_alerts": True,
+                "timezone": "Asia/Kolkata",
+                "language": "English",
+                "compact_sidebar": False,
+            }),
         }
         return {"status": "success", "data": user_data}
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid User ID format")
+
+@app.post("/api/users/{user_id}")
+@app.put("/api/users/{user_id}")
+async def update_user_profile(user_id: str, profile: ProfileUpdate):
+    try:
+        oid = ObjectId(user_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid User ID format")
+
+    user = await db["users"].find_one({"_id": oid})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    update_data = {k: v.strip() if isinstance(v, str) else v for k, v in profile.model_dump().items() if v is not None}
+    if not update_data:
+        raise HTTPException(status_code=400, detail="No profile fields provided")
+
+    await db["users"].update_one({"_id": oid}, {"$set": update_data})
+    if user.get("employee_id"):
+        await db["employees"].update_one({"employee_id": user["employee_id"]}, {"$set": update_data})
+
+    return await get_user_profile(user_id)
+
+@app.post("/api/users/{user_id}/avatar")
+async def upload_user_avatar(user_id: str, file: UploadFile = File(...)):
+    try:
+        oid = ObjectId(user_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid User ID format")
+
+    user = await db["users"].find_one({"_id": oid})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    allowed_types = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+    if file.content_type not in allowed_types:
+        raise HTTPException(status_code=400, detail="Only JPEG, PNG, WEBP, or GIF images are allowed.")
+
+    file_bytes = await file.read()
+    if len(file_bytes) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Image size must be 5 MB or less.")
+
+    encoded = base64.b64encode(file_bytes).decode("utf-8")
+    await db["profile_images"].update_one(
+        {"user_id": user_id},
+        {
+            "$set": {
+                "user_id": user_id,
+                "filename": file.filename,
+                "content_type": file.content_type,
+                "file_data": encoded,
+                "updated_at": datetime.datetime.utcnow(),
+            }
+        },
+        upsert=True,
+    )
+    return {"status": "success", "message": "Profile image saved to MongoDB."}
+
+@app.get("/api/users/{user_id}/avatar")
+async def get_user_avatar(user_id: str):
+    doc = await db["profile_images"].find_one({"user_id": user_id})
+    if not doc or "file_data" not in doc:
+        raise HTTPException(status_code=404, detail="Profile image not found.")
+    img_bytes = base64.b64decode(doc["file_data"])
+    return Response(content=img_bytes, media_type=doc.get("content_type", "image/png"))
+
+@app.delete("/api/users/{user_id}/avatar")
+@app.post("/api/users/{user_id}/avatar/delete")
+async def delete_user_avatar(user_id: str):
+    await db["profile_images"].delete_one({"user_id": user_id})
+    return {"status": "success", "message": "Profile image removed."}
+
+@app.delete("/api/users/{user_id}/details")
+@app.post("/api/users/{user_id}/details/clear")
+async def clear_user_profile_details(user_id: str):
+    try:
+        oid = ObjectId(user_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid User ID format")
+
+    user = await db["users"].find_one({"_id": oid})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    cleared = {
+        "phone_number": "",
+        "home_address": "",
+        "emergency_contact": "",
+        "bio": "",
+    }
+    await db["users"].update_one({"_id": oid}, {"$set": cleared})
+    if user.get("employee_id"):
+        await db["employees"].update_one({"employee_id": user["employee_id"]}, {"$set": cleared})
+
+    return await get_user_profile(user_id)
+
+@app.post("/api/users/{user_id}/password")
+@app.put("/api/users/{user_id}/password")
+async def change_user_password(user_id: str, payload: PasswordUpdate):
+    try:
+        oid = ObjectId(user_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid User ID format")
+
+    user = await db["users"].find_one({"_id": oid})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if user.get("password") != payload.current_password:
+        raise HTTPException(status_code=400, detail="Current password is incorrect.")
+
+    if len(payload.new_password) < 4:
+        raise HTTPException(status_code=400, detail="New password must be at least 4 characters.")
+
+    await db["users"].update_one({"_id": oid}, {"$set": {"password": payload.new_password}})
+    return {"status": "success", "message": "Password updated successfully."}
+
+@app.post("/api/users/{user_id}/password/send-otp")
+async def send_password_reset_otp(user_id: str):
+    try:
+        oid = ObjectId(user_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid User ID format")
+
+    user = await db["users"].find_one({"_id": oid})
+    if not user or not user.get("email"):
+        raise HTTPException(status_code=404, detail="User or user email not found")
+
+    otp_code = f"{random.randint(100000, 999999)}"
+    expires_at = datetime.datetime.utcnow() + datetime.timedelta(minutes=10)
+
+    await db["password_otps"].delete_many({"user_id": user_id})
+    await db["password_otps"].insert_one({
+        "user_id": user_id,
+        "email": user["email"],
+        "otp": otp_code,
+        "expires_at": expires_at,
+        "used": False,
+    })
+
+    otp_body = (
+        f"Hello {user.get('name', 'User')},\n\n"
+        f"We received a request to reset your Innvoix HR Portal password.\n\n"
+        f"Your 6-digit verification OTP is: {otp_code}\n\n"
+        f"This OTP is valid for 10 minutes. If you did not request this, please ignore this email.\n\n"
+        f"Regards,\nInnvoix HR Security"
+    )
+    send_standard_email(user["email"], "Your Innvoix HR Password Reset OTP", otp_body)
+    return {"status": "success", "message": f"6-digit OTP sent to {user['email']}."}
+
+@app.post("/api/users/{user_id}/password/verify-otp")
+async def verify_password_reset_otp(user_id: str, payload: PasswordOtpVerify):
+    try:
+        oid = ObjectId(user_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid User ID format")
+
+    user = await db["users"].find_one({"_id": oid})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    otp_doc = await db["password_otps"].find_one({"user_id": user_id, "used": False})
+    if not otp_doc:
+        raise HTTPException(status_code=400, detail="No active OTP found. Please request a new OTP.")
+
+    if otp_doc["expires_at"] < datetime.datetime.utcnow():
+        raise HTTPException(status_code=400, detail="OTP has expired. Please request a new OTP.")
+
+    if otp_doc["otp"] != payload.otp.strip():
+        raise HTTPException(status_code=400, detail="Invalid OTP code.")
+
+    if len(payload.new_password.strip()) < 4:
+        raise HTTPException(status_code=400, detail="New password must be at least 4 characters.")
+
+    await db["users"].update_one({"_id": oid}, {"$set": {"password": payload.new_password.strip()}})
+    await db["password_otps"].update_one({"_id": otp_doc["_id"]}, {"$set": {"used": True}})
+    return {"status": "success", "message": "Password reset successfully via OTP."}
+
+@app.post("/api/users/{user_id}/preferences")
+@app.put("/api/users/{user_id}/preferences")
+async def update_user_preferences(user_id: str, prefs: PreferencesUpdate):
+    try:
+        oid = ObjectId(user_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid User ID format")
+
+    user = await db["users"].find_one({"_id": oid})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    prefs_dict = prefs.model_dump()
+    await db["users"].update_one({"_id": oid}, {"$set": {"preferences": prefs_dict}})
+    return {"status": "success", "message": "Settings saved.", "data": prefs_dict}
 
 @app.get("/api/employees")
 async def get_all_employees():
@@ -166,6 +425,111 @@ async def get_all_employees():
         return {"status": "success", "data": [format_mongo_doc(doc) for doc in docs]}
     except Exception:
         return {"status": "error", "data": []}
+
+@app.post("/api/employees")
+async def create_employee(emp: EmployeeCreate):
+    existing = await db["users"].find_one({"email": emp.email})
+    if existing:
+        raise HTTPException(status_code=400, detail="An employee with this email already exists.")
+
+    count = await db["users"].count_documents({})
+    new_emp_id = f"emp_{count + 100}"
+
+    user_doc = {
+        "employee_id": new_emp_id,
+        "name": emp.name,
+        "email": emp.email,
+        "password": emp.password,
+        "role": emp.role,
+        "department": emp.department,
+        "casual_leaves_left": emp.casual_leaves_left,
+        "sick_leaves_left": emp.sick_leaves_left,
+        "onboarding_status": emp.onboarding_status,
+    }
+    result = await db["users"].insert_one(user_doc)
+    user_doc["_id"] = str(result.inserted_id)
+
+    await db["employees"].insert_one({
+        "employee_id": new_emp_id,
+        "name": emp.name,
+        "email": emp.email,
+        "role": emp.role,
+        "department": emp.department,
+        "casual_leaves_left": emp.casual_leaves_left,
+        "sick_leaves_left": emp.sick_leaves_left,
+        "status": "Active",
+    })
+
+    welcome_body = (
+        f"Welcome to Innvoix Systems, {emp.name}!\n\n"
+        f"We are thrilled to have you join our {emp.department} team.\n\n"
+        f"Here are your portal login credentials:\n"
+        f"Employee ID: {new_emp_id}\n"
+        f"Email: {emp.email}\n"
+        f"Temporary Password: {emp.password}\n\n"
+        f"Please log in to the Innvoix HR Portal and update your password from Settings.\n\n"
+        f"Warm regards,\n"
+        f"Innvoix HR Team"
+    )
+    send_standard_email(emp.email, f"Welcome to Innvoix Systems, {emp.name}!", welcome_body)
+
+    return {"status": "success", "message": "Employee created and welcome email sent.", "data": user_doc}
+
+@app.put("/api/employees/{user_id}")
+async def update_employee(user_id: str, emp: EmployeeUpdate):
+    try:
+        oid = ObjectId(user_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid Employee ID")
+
+    update_data = {k: v for k, v in emp.model_dump().items() if v is not None}
+    if not update_data:
+        raise HTTPException(status_code=400, detail="No fields provided to update")
+
+    existing = await db["users"].find_one({"_id": oid})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Employee not found")
+
+    await db["users"].update_one({"_id": oid}, {"$set": update_data})
+    if existing.get("employee_id"):
+        await db["employees"].update_one({"employee_id": existing["employee_id"]}, {"$set": update_data})
+
+    updated = await db["users"].find_one({"_id": oid})
+    return {"status": "success", "message": "Employee updated", "data": format_mongo_doc(updated)}
+
+@app.delete("/api/employees/{user_id}")
+async def delete_employee(user_id: str):
+    try:
+        oid = ObjectId(user_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid Employee ID")
+
+    existing = await db["users"].find_one({"_id": oid})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Employee not found")
+
+    await db["users"].delete_one({"_id": oid})
+    if existing.get("employee_id"):
+        await db["employees"].delete_one({"employee_id": existing["employee_id"]})
+
+    if existing.get("email"):
+        farewell_body = (
+            f"Dear {existing.get('name', 'Team Member')},\n\n"
+            f"Thank you for everything you have contributed during your time with Innvoix Systems. "
+            f"Your dedication, collaboration, and hard work in the {existing.get('department', 'team')} department "
+            f"have made a lasting impact on all of us.\n\n"
+            f"As you step into your next chapter, we want you to know how much we appreciate the time we shared "
+            f"and wish you continued growth, happiness, and success in all your future endeavors.\n\n"
+            f"With heartfelt gratitude and warm wishes,\n"
+            f"Innvoix HR & Leadership Team"
+        )
+        send_standard_email(
+            existing["email"],
+            "Thank You & Warmest Wishes from Innvoix Systems",
+            farewell_body,
+        )
+
+    return {"status": "success", "message": "Employee deleted and farewell email sent."}
 
 # ==========================================
 # 5. AGENTIC CHAT ENDPOINT
@@ -412,6 +776,63 @@ async def chat_stream_endpoint(request: StreamChatRequest):
         stream_agent_response(request.message, request.employee_id, request.document_context), 
         media_type="text/event-stream"
     )
+
+# ==========================================
+# 11. GOOGLE CALENDAR EVENTS ENDPOINT
+# ==========================================
+@app.get("/api/calendar/events")
+async def get_google_calendar_events(month: int = None, year: int = None):
+    """Fetches live events from the configured Google Calendar for a given month and year."""
+    now = datetime.datetime.now()
+    target_month = month if month and 1 <= month <= 12 else now.month
+    target_year = year if year else now.year
+
+    time_min = datetime.datetime(target_year, target_month, 1, 0, 0, 0).isoformat() + "Z"
+    if target_month == 12:
+        time_max = datetime.datetime(target_year + 1, 1, 1, 0, 0, 0).isoformat() + "Z"
+    else:
+        time_max = datetime.datetime(target_year, target_month + 1, 1, 0, 0, 0).isoformat() + "Z"
+
+    calendar_id = os.getenv("GOOGLE_CALENDAR_ID")
+    if not calendar_id:
+        raise HTTPException(status_code=500, detail="GOOGLE_CALENDAR_ID is not configured.")
+
+    try:
+        service = get_calendar_service()
+        events_result = service.events().list(
+            calendarId=calendar_id,
+            timeMin=time_min,
+            timeMax=time_max,
+            singleEvents=True,
+            orderBy="startTime"
+        ).execute()
+
+        raw_events = events_result.get("items", [])
+        formatted_events = []
+        for ev in raw_events:
+            start_info = ev.get("start", {})
+            end_info = ev.get("end", {})
+            formatted_events.append({
+                "id": ev.get("id"),
+                "title": ev.get("summary", "Untitled Event"),
+                "description": ev.get("description", ""),
+                "location": ev.get("location", ""),
+                "start": start_info.get("dateTime") or start_info.get("date"),
+                "end": end_info.get("dateTime") or end_info.get("date"),
+                "all_day": "date" in start_info and "dateTime" not in start_info,
+                "html_link": ev.get("htmlLink", "")
+            })
+
+        return {
+            "status": "success",
+            "month": target_month,
+            "year": target_year,
+            "calendar_id": calendar_id,
+            "data": formatted_events
+        }
+    except Exception as e:
+        print(f"❌ Google Calendar Fetch Error: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to fetch Google Calendar events: {str(e)}")
 
 if __name__ == "__main__":
     uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)

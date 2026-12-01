@@ -1,39 +1,152 @@
-
 <!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Innovix HR Agent</title>
+    <meta name="theme-color" content="#111827" />
+    <meta
+      name="description"
+      content="Innvoix HR — agentic workforce management for HR teams and employees."
+    />
+    <title>Innvoix HR — Workforce Management</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
     <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <style>
-      body {
-        font-family: 'Inter', sans-serif;
-        background-color: #F8F9FA;
-      }
-      .capsule-shadow {
-        box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.05);
-      }
-      .gradient-primary {
-        background: linear-gradient(to bottom, #C0E364, #4CAF50);
-      }
-    </style>
-  <script type="importmap">
-{
-  "imports": {
-    "react/": "https://esm.sh/react@^19.2.4/",
-    "react": "https://esm.sh/react@^19.2.4",
-    "react-dom/": "https://esm.sh/react-dom@^19.2.4/",
-    "@google/genai": "https://esm.sh/@google/genai@^1.41.0",
-    "lucide-react": "https://esm.sh/lucide-react@^0.563.0"
-  }
-}
-</script>
-<link rel="stylesheet" href="/index.css">
-</head>
+    <script>
+      // Design tokens. The Play CDN needs this config to generate the custom
+      // colour, shadow, radius and animation utilities used across the app.
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            },
+            colors: {
+              // Primary accent — a desaturated emerald. Calm enough to sit
+              // behind text, rich enough to carry the brand.
+              brand: {
+                50: '#F1F7F4',
+                100: '#E0EDE7',
+                200: '#C2DBCE',
+                300: '#9CC3B0',
+                400: '#6EA48D',
+                500: '#4C8A6F',
+                600: '#3A6E58',
+                700: '#305845',
+                800: '#284639',
+                900: '#223B31',
+              },
+              // Neutral ramp. Slightly cooler than pure slate so white cards
+              // read as warm against the page background.
+              ink: {
+                50: '#F7F8FA',
+                100: '#EEF1F5',
+                200: '#E2E6EC',
+                300: '#CBD2DC',
+                400: '#98A2B3',
+                500: '#667085',
+                600: '#4A5568',
+                700: '#364152',
+                800: '#1F2937',
+                900: '#111827',
+                950: '#0A0F1A',
+              },
+              // Muted bronze, reserved for money / payroll moments.
+              gold: {
+                50: '#FBF7EF',
+                100: '#F5EBD8',
+                200: '#E9D5AE',
+                300: '#DCB87C',
+                400: '#CE9C4F',
+                500: '#BC8236',
+                600: '#9A682B',
+                700: '#7C5224',
+                800: '#654321',
+                900: '#53381D',
+              },
+            },
+            borderRadius: {
+              '4xl': '2rem',
+              '5xl': '2.5rem',
+            },
+            boxShadow: {
+              // Layered, low-opacity shadows read as "expensive" next to the
+              // flat single-layer shadow-sm used before.
+              card: '0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06)',
+              'card-hover':
+                '0 12px 24px -8px rgba(16, 24, 40, 0.12), 0 4px 8px -4px rgba(16, 24, 40, 0.05)',
+              panel: '0 24px 48px -12px rgba(16, 24, 40, 0.20)',
+              brand: '0 8px 20px -6px rgba(58, 110, 88, 0.35)',
+              ring: '0 0 0 3px rgba(76, 138, 111, 0.18)',
+              'dark-panel': '0 24px 48px -12px rgba(10, 15, 26, 0.45)',
+            },
+            keyframes: {
+              'fade-in-up': {
+                '0%': { opacity: '0', transform: 'translateY(8px)' },
+                '100%': { opacity: '1', transform: 'translateY(0)' },
+              },
+              'fade-in': {
+                '0%': { opacity: '0' },
+                '100%': { opacity: '1' },
+              },
+              'scale-in': {
+                '0%': { opacity: '0', transform: 'scale(0.96)' },
+                '100%': { opacity: '1', transform: 'scale(1)' },
+              },
+              'slide-in-right': {
+                '0%': { opacity: '0', transform: 'translateX(16px)' },
+                '100%': { opacity: '1', transform: 'translateX(0)' },
+              },
+              shimmer: {
+                '100%': { transform: 'translateX(100%)' },
+              },
+              float: {
+                '0%, 100%': { transform: 'translateY(0)' },
+                '50%': { transform: 'translateY(-8px)' },
+              },
+              wave: {
+                '0%, 60%, 100%': { transform: 'rotate(0deg)' },
+                '10%': { transform: 'rotate(14deg)' },
+                '20%': { transform: 'rotate(-8deg)' },
+                '30%': { transform: 'rotate(14deg)' },
+                '40%': { transform: 'rotate(-4deg)' },
+                '50%': { transform: 'rotate(10deg)' },
+              },
+            },
+            animation: {
+              'fade-in-up': 'fade-in-up 0.45s cubic-bezier(0.16, 1, 0.3, 1) both',
+              'fade-in': 'fade-in 0.3s ease-out both',
+              'scale-in': 'scale-in 0.2s cubic-bezier(0.16, 1, 0.3, 1) both',
+              'slide-in-right': 'slide-in-right 0.3s cubic-bezier(0.16, 1, 0.3, 1) both',
+              shimmer: 'shimmer 1.6s infinite',
+              float: 'float 6s ease-in-out infinite',
+              wave: 'wave 2.4s ease-in-out infinite',
+            },
+          },
+        },
+      };
+    </script>
+  </head>
   <body>
     <div id="root"></div>
-  <script type="module" src="/index.tsx"></script>
-</body>
+
+    <script type="importmap">
+      {
+        "imports": {
+          "react/": "https://esm.sh/react@^19.2.4/",
+          "react": "https://esm.sh/react@^19.2.4",
+          "react-dom/": "https://esm.sh/react-dom@^19.2.4/",
+          "@google/genai": "https://esm.sh/@google/genai@^1.41.0",
+          "lucide-react": "https://esm.sh/lucide-react@^0.563.0"
+        }
+      }
+    </script>
+    <script type="module" src="/index.tsx"></script>
+  </body>
 </html>

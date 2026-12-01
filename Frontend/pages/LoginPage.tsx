@@ -163,6 +163,8 @@ const LoginPage: React.FC<LoginPageProps> = ({ role, onLogin, onBack }) => {
               <p className="text-slate-400 text-xs leading-relaxed">
                 Need an account? <br/> Contact your HR Administrator to be provisioned.
               </p>
+
+              
             </div>
 
           </div>

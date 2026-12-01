@@ -1,64 +1,128 @@
-import React, { useState } from 'react';
-import { UserRole } from './types'; 
+import React from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { UserRole } from './types';
 import LandingPage from './pages/LandingPage';
+import LoginPage from './pages/LoginPage';
 import HRDashboard from './pages/HRDashboard';
 import EmployeeDashboard from './pages/EmployeeDashboard';
 
-const App: React.FC = () => {
-  // 1. State Management (Simplified to just LANDING and DASHBOARD)
-  const [currentPage, setCurrentPage] = useState<'LANDING' | 'DASHBOARD'>('LANDING');
-  const [selectedRole, setSelectedRole] = useState<UserRole | null>(null);
+const getStoredAuth = () => {
+  const userId = localStorage.getItem('current_user_id');
+  const role = localStorage.getItem('user_role')?.toLowerCase();
+  return { userId, role };
+};
 
-  // 2. Login Handler
-  // LandingPage handles the Login Screen internally now. 
-  // Once login succeeds, it passes the role here to switch to the Dashboard.
-  const handleLoginSuccess = (role: UserRole) => {
-    console.log(`Login successful! Routing to ${role} dashboard.`);
-    setSelectedRole(role);
-    setCurrentPage('DASHBOARD');
-  };
+const ProtectedRoute: React.FC<{
+  allowedRole: 'hr' | 'employee';
+  children: React.ReactElement;
+}> = ({ allowedRole, children }) => {
+  const { userId, role } = getStoredAuth();
+  if (!userId || !role) {
+    return <Navigate to={`/login/${allowedRole}`} replace />;
+  }
+  if (role !== allowedRole) {
+    return <Navigate to={`/${role === 'hr' ? 'hr' : 'employee'}/dashboard`} replace />;
+  }
+  return children;
+};
 
-  // 3. Logout Handler
+const AppRoutes: React.FC = () => {
+  const navigate = useNavigate();
+  const { userId, role } = getStoredAuth();
+
   const handleLogout = () => {
-    // Clear the stored user data for security
     localStorage.removeItem('current_user_id');
     localStorage.removeItem('user_role');
-    
-    // Reset App State
-    setCurrentPage('LANDING');
-    setSelectedRole(null);
+    navigate('/', { replace: true });
   };
 
-  // 4. Render Logic
+  const handleLoginSuccess = (selectedRole: UserRole) => {
+    const target = selectedRole === UserRole.HR ? '/hr/dashboard' : '/employee/dashboard';
+    navigate(target, { replace: true });
+  };
+
   return (
     <div className="min-h-screen bg-[#F8F9FA]">
-      
-      {/* LANDING & LOGIN PAGE */}
-      {/* Note: LandingPage automatically shows LoginPage when a role is clicked */}
-      {currentPage === 'LANDING' && (
-        <LandingPage 
-          onSelectRole={handleLoginSuccess} 
+      <Routes>
+        {/* Landing / Role Selection */}
+        <Route
+          path="/"
+          element={
+            userId && role ? (
+              <Navigate to={`/${role === 'hr' ? 'hr' : 'employee'}/dashboard`} replace />
+            ) : (
+              <LandingPage
+                onSelectRole={(selectedRole) =>
+                  navigate(selectedRole === UserRole.HR ? '/login/hr' : '/login/employee')
+                }
+              />
+            )
+          }
         />
-      )}
 
-      {/* HR DASHBOARD */}
-      {currentPage === 'DASHBOARD' && selectedRole === UserRole.HR && (
-        <HRDashboard 
-          onLogout={handleLogout} 
-          // Note: No need to pass userId, HRDashboard reads it from localStorage automatically!
+        {/* Separate Login Routes */}
+        <Route
+          path="/login/hr"
+          element={
+            userId && role === 'hr' ? (
+              <Navigate to="/hr/dashboard" replace />
+            ) : (
+              <LoginPage
+                role={UserRole.HR}
+                onLogin={() => handleLoginSuccess(UserRole.HR)}
+                onBack={() => navigate('/')}
+              />
+            )
+          }
         />
-      )}
+        <Route
+          path="/login/employee"
+          element={
+            userId && role === 'employee' ? (
+              <Navigate to="/employee/dashboard" replace />
+            ) : (
+              <LoginPage
+                role={UserRole.EMPLOYEE}
+                onLogin={() => handleLoginSuccess(UserRole.EMPLOYEE)}
+                onBack={() => navigate('/')}
+              />
+            )
+          }
+        />
 
-      {/* EMPLOYEE DASHBOARD */}
-      {currentPage === 'DASHBOARD' && selectedRole === UserRole.EMPLOYEE && (
-        <EmployeeDashboard 
-          onLogout={handleLogout} 
-          // Note: No need to pass userId, EmployeeDashboard reads it from localStorage automatically!
+        {/* Protected HR Routes */}
+        <Route path="/hr" element={<Navigate to="/hr/dashboard" replace />} />
+        <Route
+          path="/hr/:page"
+          element={
+            <ProtectedRoute allowedRole="hr">
+              <HRDashboard onLogout={handleLogout} />
+            </ProtectedRoute>
+          }
         />
-      )}
-      
+
+        {/* Protected Employee Routes */}
+        <Route path="/employee" element={<Navigate to="/employee/dashboard" replace />} />
+        <Route
+          path="/employee/:page"
+          element={
+            <ProtectedRoute allowedRole="employee">
+              <EmployeeDashboard onLogout={handleLogout} />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Fallback */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
     </div>
   );
 };
+
+const App: React.FC = () => (
+  <BrowserRouter>
+    <AppRoutes />
+  </BrowserRouter>
+);
 
 export default App;

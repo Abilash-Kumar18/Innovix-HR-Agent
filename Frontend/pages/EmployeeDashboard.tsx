@@ -1,108 +1,141 @@
 import React, { useState, useEffect, useRef } from 'react';
-import Sidebar from '../components/Sidebar'; 
-import { User, MapPin, Shield, BellRing, CheckCircle, FileText, Download, Clock, Send, ChevronRight, MessageSquare, Camera, X, Plus, AlertCircle, Bot, Calendar as CalendarIcon, Search, ChevronLeft, Phone, Mail, DollarSign } from 'lucide-react';
-// IMPORT YOUR API FUNCTIONS
-import { sendMessageToBackend, fetchUserProfile, fetchTickets, createTicket, fetchAllEmployees,uploadDocumentToBackend } from '../services/api';
+import { useParams, useNavigate } from 'react-router-dom';
+import Sidebar from '../components/Sidebar';
+import { ProfileSection, SettingsSection } from '../components/ProfileAndSettings';
+import {
+  User,
+  MapPin,
+  BellRing,
+  CheckCircle,
+  FileText,
+  Clock,
+  Send,
+  MessageSquare,
+  Camera,
+  X,
+  Plus,
+  AlertCircle,
+  Bot,
+  Calendar as CalendarIcon,
+  Search,
+  Mail,
+  Loader2,
+  Paperclip,
+  Menu,
+  Briefcase,
+} from 'lucide-react';
+import {
+  sendMessageToBackend,
+  fetchUserProfile,
+  getUserAvatarUrl,
+  fetchTickets,
+  createTicket,
+  fetchAllEmployees,
+  uploadDocumentToBackend,
+} from '../services/api';
 
 // --- DATA TYPES ---
 interface EmployeeData {
   id: string;
+  employee_id: string;
   name: string;
   role: string;
   department: string;
   email: string;
-  phone: string;
-  location: string;
   image: string;
-  leaves: { casual: number; sick: number; privilege: number; };
+  leaves: { casual: number; sick: number };
 }
 
-// Interface for Chat Messages to persist state
 interface ChatMessage {
   id: number;
   sender: 'ai' | 'user';
   text: string;
+  attachment?: string;
 }
 
 // --- 1. FULL PAGE AI CHAT COMPONENT (PERSISTENT & ATTACHMENTS) ---
-// Now accepts messages and setMessages as props so they persist across tab changes
-// --- 1. FULL PAGE AI CHAT COMPONENT (GEMINI-STYLE UI) ---
-import { Loader2, Paperclip } from 'lucide-react'; // Ensure these are imported at the top of your file!
-
-const AIChatPage = ({ 
-  userId, 
-  messages, 
-  setMessages 
-}: { 
-  userId: string, 
-  messages: ChatMessage[], 
-  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>> 
+const AIChatPage = ({
+  userId,
+  messages,
+  setMessages,
+}: {
+  userId: string;
+  messages: ChatMessage[];
+  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
 }) => {
   const [inputText, setInputText] = useState('');
   const [loading, setLoading] = useState(false);
-  const [pendingFile, setPendingFile] = useState<File | null>(null); // State to hold the file before sending
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [thinkingStep, setThinkingStep] = useState('Analyzing request...');
-  
+
   const chatEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Auto-scroll to bottom
-  useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
 
-  // Cycle through "Thinking" steps to simulate tool calling while loading
   useEffect(() => {
     if (!loading) return;
-    const steps = ["Analyzing request...", "Searching HR Knowledge Base...", "Querying MongoDB...", "Formulating response..."];
+    const steps = [
+      'Analyzing request...',
+      'Searching HR Knowledge Base...',
+      'Querying MongoDB...',
+      'Formulating response...',
+    ];
     let stepIndex = 0;
     const interval = setInterval(() => {
       stepIndex = (stepIndex + 1) % steps.length;
       setThinkingStep(steps[stepIndex]);
-    }, 1500); // Changes text every 1.5 seconds
+    }, 1500);
     return () => clearInterval(interval);
   }, [loading]);
 
-  const handleSend = async () => {
-    if (!inputText.trim() && !pendingFile) return;
-    
-    const userMsgText = inputText;
-    const fileToSend = pendingFile;
+  const handleSend = async (customPrompt?: string) => {
+    const userMsgText = (customPrompt ?? inputText).trim();
+    const fileToSend = customPrompt ? null : pendingFile;
+    if (!userMsgText && !fileToSend) return;
 
-    // 1. Add User Message to UI instantly (with optional attachment)
-    setMessages(prev => [...prev, { 
-      id: Date.now(), 
-      sender: 'user', 
-      text: userMsgText,
-      attachment: fileToSend ? fileToSend.name : undefined // Add attachment to message state
-    } as any]);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: Date.now(),
+        sender: 'user',
+        text: userMsgText,
+        attachment: fileToSend ? fileToSend.name : undefined,
+      },
+    ]);
 
-    setInputText('');
-    setPendingFile(null); // Clear the staging area
-    setLoading(true); 
-    
+    if (!customPrompt) setInputText('');
+    setPendingFile(null);
+    setLoading(true);
+
     try {
-      let combinedResponse = "";
+      let combinedResponse = '';
 
-      // 2. If there is a file, upload it to the Backend first
       if (fileToSend) {
-        setThinkingStep("Uploading document to secure vault...");
+        setThinkingStep('Uploading document to secure vault...');
         const uploadRes = await uploadDocumentToBackend(userId, 'Onboarding Document', fileToSend);
         combinedResponse += `✅ ${uploadRes.message}\n\n`;
       }
 
-      // 3. If there is text, send it to the LangGraph AI
-      if (userMsgText.trim()) {
-        setThinkingStep("Calling Agentic Tools...");
+      if (userMsgText) {
+        setThinkingStep('Calling Agentic Tools...');
         const chatRes = await sendMessageToBackend(userMsgText, userId);
         combinedResponse += chatRes;
-      } else if (fileToSend && !userMsgText.trim()) {
-        // If they only sent a file with no text
-        combinedResponse += "I have securely saved your document to your HR profile. Is there anything else you need?";
+      } else if (fileToSend) {
+        combinedResponse += 'I have securely saved your document to your HR profile. Is there anything else you need?';
       }
 
-      // 4. Show AI Response
-      setMessages(prev => [...prev, { id: Date.now()+1, sender: 'ai', text: combinedResponse.trim() }]);
-    } catch (error) {
-      setMessages(prev => [...prev, { id: Date.now()+1, sender: 'ai', text: "❌ System Error: Failed to process your request." }]);
+      setMessages((prev) => [
+        ...prev,
+        { id: Date.now() + 1, sender: 'ai', text: combinedResponse.trim() },
+      ]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        { id: Date.now() + 1, sender: 'ai', text: '❌ System Error: Failed to process your request.' },
+      ]);
     } finally {
       setLoading(false);
     }
@@ -110,73 +143,86 @@ const AIChatPage = ({
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
-      setPendingFile(e.target.files[0]); // Hold the file, don't send yet!
+      setPendingFile(e.target.files[0]);
     }
-    // Reset input so the same file can be selected again if removed
-    if (fileInputRef.current) fileInputRef.current.value = ''; 
+    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  const quickPrompts = [
+    'What is my leave balance?',
+    'Check upcoming holidays this month',
+    'What is the remote work policy?',
+  ];
+
   return (
-    <div className="flex flex-col h-[calc(100vh-8rem)] bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden animate-fade-in-up w-full relative">
-      
+    <div className="flex flex-col h-[calc(100vh-9.5rem)] md:h-[calc(100vh-8.5rem)] bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden w-full relative">
       {/* HEADER */}
-      <div className="p-6 border-b border-slate-100 flex items-center gap-4 bg-white z-10 relative shadow-sm">
-        <div className="w-12 h-12 rounded-full bg-gradient-to-br from-lime-400 to-green-500 flex items-center justify-center text-white shadow-md shadow-lime-200">
-          <Bot size={24} />
-        </div>
-        <div>
-          <h2 className="text-xl font-bold text-slate-800">HR Copilot</h2>
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
-            <span className="text-sm text-slate-500">Agentic AI Online</span>
+      <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-white z-10 relative">
+        <div className="flex items-center gap-3 sm:gap-4">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-lime-400 to-green-500 flex items-center justify-center text-white shadow-md shadow-lime-200 shrink-0">
+            <Bot size={22} />
+          </div>
+          <div>
+            <h2 className="text-lg sm:text-xl font-bold text-slate-800">HR Copilot</h2>
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
+              <span className="text-xs sm:text-sm text-slate-500">Agentic AI Online</span>
+            </div>
           </div>
         </div>
+        <div className="flex flex-wrap gap-2">
+          {quickPrompts.map((prompt) => (
+            <button
+              key={prompt}
+              onClick={() => handleSend(prompt)}
+              disabled={loading}
+              className="text-xs font-medium bg-slate-50 hover:bg-lime-50 hover:text-lime-700 text-slate-600 border border-slate-200 px-3 py-1.5 rounded-full transition-colors disabled:opacity-50"
+            >
+              {prompt}
+            </button>
+          ))}
+        </div>
       </div>
-      
+
       {/* CHAT HISTORY */}
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50/50">
-        {messages.map((msg: any) => (
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 sm:space-y-6 bg-slate-50/50">
+        {messages.map((msg) => (
           <div key={msg.id} className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`flex gap-3 max-w-[80%] ${msg.sender === 'user' ? 'flex-row-reverse' : 'flex-row'}`}>
-              
-              {/* AI Avatar */}
+            <div className={`flex gap-3 max-w-[90%] sm:max-w-[80%] ${msg.sender === 'user' ? 'flex-row-reverse' : 'flex-row'}`}>
               <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${msg.sender === 'user' ? 'hidden' : 'bg-lime-100 text-lime-600'}`}>
-                {msg.sender === 'ai' && <Bot size={16}/>}
+                {msg.sender === 'ai' && <Bot size={16} />}
               </div>
-              
-              {/* Message Bubble */}
               <div className={`flex flex-col gap-2 ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}>
-                
-                {/* Gemini-Style Attached Document Render */}
                 {msg.attachment && (
-                  <div className="bg-slate-800 border border-slate-700 rounded-xl p-3 flex items-center gap-3 shadow-sm w-max">
-                    <div className="bg-slate-700 p-2 rounded-lg text-lime-400"><FileText size={20}/></div>
-                    <div>
-                      <p className="text-sm font-bold text-white truncate max-w-[200px]">{msg.attachment}</p>
+                  <div className="bg-slate-800 border border-slate-700 rounded-xl p-3 flex items-center gap-3 shadow-sm w-max max-w-full">
+                    <div className="bg-slate-700 p-2 rounded-lg text-lime-400"><FileText size={20} /></div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-white truncate max-w-[180px] sm:max-w-[220px]">{msg.attachment}</p>
                       <p className="text-xs text-slate-400">Document Upload</p>
                     </div>
                   </div>
                 )}
-
-                {/* Text Bubble */}
                 {msg.text && (
-                  <div className={`p-4 rounded-2xl text-sm leading-relaxed whitespace-pre-line shadow-sm 
-                    ${msg.sender === 'user' ? 'bg-slate-900 text-white rounded-tr-sm' : 'bg-white text-slate-700 border border-slate-100 rounded-tl-sm'}`}>
+                  <div
+                    className={`p-3.5 sm:p-4 rounded-2xl text-sm leading-relaxed whitespace-pre-line shadow-sm ${
+                      msg.sender === 'user'
+                        ? 'bg-slate-900 text-white rounded-tr-sm'
+                        : 'bg-white text-slate-700 border border-slate-100 rounded-tl-sm'
+                    }`}
+                  >
                     {msg.text}
                   </div>
                 )}
               </div>
-
             </div>
           </div>
         ))}
 
-        {/* Dynamic Tool Calling Animation */}
         {loading && (
           <div className="flex justify-start">
-            <div className="flex gap-3 max-w-[80%] flex-row">
+            <div className="flex gap-3 max-w-[90%] sm:max-w-[80%] flex-row">
               <div className="w-8 h-8 rounded-full bg-lime-100 text-lime-600 flex items-center justify-center shrink-0">
-                <Bot size={16}/>
+                <Bot size={16} />
               </div>
               <div className="p-3.5 bg-white border border-slate-100 rounded-2xl rounded-tl-sm shadow-sm flex items-center gap-3">
                 <Loader2 size={16} className="text-lime-500 animate-spin" />
@@ -187,46 +233,43 @@ const AIChatPage = ({
         )}
         <div ref={chatEndRef} />
       </div>
-      
+
       {/* INPUT AREA */}
-      <div className="p-4 bg-white border-t border-slate-100 flex flex-col gap-3">
-        
-        {/* Pending File Staging Area (Shows up above input if file is selected) */}
+      <div className="p-3 sm:p-4 bg-white border-t border-slate-100 flex flex-col gap-2.5">
         {pendingFile && (
-          <div className="flex items-center justify-between bg-lime-50 border border-lime-200 rounded-xl p-3 w-max shadow-sm animate-fade-in-up mx-2">
-            <div className="flex items-center gap-3">
-              <div className="bg-lime-200 text-lime-700 p-1.5 rounded-lg"><Paperclip size={16}/></div>
-              <span className="text-sm font-bold text-slate-700 max-w-[200px] truncate">{pendingFile.name}</span>
+          <div className="flex items-center justify-between bg-lime-50 border border-lime-200 rounded-xl p-2.5 w-max max-w-full shadow-sm mx-1">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="bg-lime-200 text-lime-700 p-1.5 rounded-lg shrink-0"><Paperclip size={16} /></div>
+              <span className="text-sm font-bold text-slate-700 max-w-[180px] sm:max-w-[240px] truncate">{pendingFile.name}</span>
             </div>
-            <button onClick={() => setPendingFile(null)} className="ml-4 text-slate-400 hover:text-red-500 transition-colors">
+            <button onClick={() => setPendingFile(null)} className="ml-3 text-slate-400 hover:text-red-500 transition-colors">
               <X size={18} />
             </button>
           </div>
         )}
 
-        <div className="flex gap-3 items-end bg-slate-50 p-2 rounded-3xl border border-slate-200 focus-within:border-lime-500 transition-all relative">
-          
-          <button 
+        <div className="flex gap-2 sm:gap-3 items-end bg-slate-50 p-2 rounded-3xl border border-slate-200 focus-within:border-lime-500 transition-all">
+          <button
             onClick={() => fileInputRef.current?.click()}
             className="w-10 h-10 shrink-0 bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-sm mb-0.5"
             title="Attach file or image"
           >
             <Plus size={20} />
           </button>
-          
-          <input 
-            type="file" 
-            ref={fileInputRef} 
-            onChange={handleFileSelect} 
-            className="hidden" 
+
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handleFileSelect}
+            className="hidden"
             accept="image/*,.pdf,.doc,.docx"
           />
 
-          <textarea 
-            value={inputText} 
-            onChange={(e) => setInputText(e.target.value)} 
-            placeholder={pendingFile ? "Add a message to this file..." : "Ask HR Copilot anything..."}
-            className="flex-1 bg-transparent px-2 py-2.5 text-slate-700 focus:outline-none resize-none max-h-32 min-h-[44px]" 
+          <textarea
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            placeholder={pendingFile ? 'Add a message to this file...' : 'Ask HR Copilot anything...'}
+            className="flex-1 bg-transparent px-2 py-2.5 text-sm sm:text-base text-slate-700 focus:outline-none resize-none max-h-32 min-h-[44px]"
             rows={1}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
@@ -235,127 +278,178 @@ const AIChatPage = ({
               }
             }}
           />
-          
-          <button 
-            onClick={handleSend} 
-            disabled={(!inputText.trim() && !pendingFile) || loading} 
+
+          <button
+            onClick={() => handleSend()}
+            disabled={(!inputText.trim() && !pendingFile) || loading}
             className="w-10 h-10 shrink-0 bg-lime-500 hover:bg-lime-600 disabled:bg-slate-300 text-white rounded-full flex items-center justify-center transition-all shadow-md mb-0.5"
           >
-            <Send size={18} className={(inputText.trim() || pendingFile) && !loading ? "ml-0.5" : ""} />
+            <Send size={18} />
           </button>
         </div>
-        <p className="text-center text-[10px] text-slate-400 font-medium">HR Agentic AI can make mistakes. Please verify sensitive actions.</p>
+        <p className="text-center text-[10px] text-slate-400 font-medium">
+          HR Agentic AI can make mistakes. Please verify sensitive actions.
+        </p>
       </div>
     </div>
   );
 };
 
 // --- 2. CALENDAR PAGE COMPONENT ---
-const CalendarPage = ({ setActivePage }: { setActivePage: (p: string) => void }) => {
-  const googleCalendarEmbedUrl = "https://calendar.google.com/calendar/embed?height=600&wkst=1&bgcolor=%23ffffff&ctz=Asia%2FKolkata&showTitle=0&showPrint=0&showTabs=1&showCalendars=0&src=ZW4uaW5kaWFuI2hvbGlkYXlAZ3JvdXAudi5jYWxlbmRhci5nb29nbGUuY29t&color=%230B8043";
+const CalendarPage = ({ setActivePage, timezone }: { setActivePage: (p: string) => void; timezone?: string }) => {
+  const tz = encodeURIComponent(timezone || 'Asia/Kolkata');
+  const googleCalendarEmbedUrl =
+    `https://calendar.google.com/calendar/embed?height=600&wkst=1&bgcolor=%23ffffff&ctz=${tz}&showTitle=0&showPrint=0&showTabs=1&showCalendars=0&src=ZW4uaW5kaWFuI2hvbGlkYXlAZ3JvdXAudi5jYWxlbmRhci5nb29nbGUuY29t&color=%230B8043`;
 
   return (
-    <div className="flex flex-col h-[calc(100vh-8rem)] animate-fade-in-up w-full space-y-6">
-      <div className="flex justify-between items-end">
+    <div className="flex flex-col h-[calc(100vh-10rem)] md:h-[calc(100vh-8.5rem)] min-h-[520px] w-full space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800">Company Calendar</h2>
-          <p className="text-slate-500">View official company events, meetings, and holidays.</p>
+          <h2 className="text-xl sm:text-2xl font-bold text-slate-800">Company Calendar</h2>
+          <p className="text-sm text-slate-500">View official company events, meetings, and holidays.</p>
         </div>
-        <button 
-          onClick={() => setActivePage('notifications')} 
-          className="bg-lime-500 hover:bg-lime-600 text-slate-900 px-5 py-2.5 rounded-xl font-bold shadow-md transition-all flex items-center gap-2"
+        <button
+          onClick={() => setActivePage('notifications')}
+          className="w-full sm:w-auto justify-center bg-lime-500 hover:bg-lime-600 text-slate-900 px-5 py-2.5 rounded-full font-bold text-sm shadow-md shadow-lime-100 transition-all flex items-center gap-2"
         >
-          <CalendarIcon size={18}/> Apply for Leave
+          <CalendarIcon size={16} /> Apply for Leave
         </button>
       </div>
 
-      <div className="flex-1 bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden relative">
-        <iframe 
-          src={googleCalendarEmbedUrl} 
-          style={{ border: 0, width: "100%", height: "100%", position: "absolute", top: 0, left: 0 }} 
-          frameBorder="0" 
+      <div className="flex-1 bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden relative min-h-[420px]">
+        <iframe
+          src={googleCalendarEmbedUrl}
+          style={{ border: 0, width: '100%', height: '100%', position: 'absolute', top: 0, left: 0 }}
+          frameBorder="0"
           scrolling="no"
           title="Company Google Calendar"
-        ></iframe>
+        />
       </div>
     </div>
   );
 };
 
-// --- MODAL COMPONENTS ---
-const EditModal = ({ title, onClose, children }: any) => (
-  <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
-    <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-[scale-in_0.3s_ease-out]">
-      <div className="p-5 border-b border-slate-100 flex justify-between items-center bg-slate-50/50"><h3 className="font-bold text-slate-800 text-lg">{title}</h3><button onClick={onClose}><X size={20} className="text-slate-400"/></button></div>
-      <div className="p-6">{children}</div>
-    </div>
-  </div>
-);
-
 // --- 3. DASHBOARD OVERVIEW ---
-const EmployeeDashboardOverview = ({ employeeData, setActivePage }: { employeeData: EmployeeData | null, setActivePage: (p: string) => void }) => {
-  if (!employeeData) return <div className="p-10 text-slate-400 flex justify-center items-center"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-lime-500"></div></div>;
-  
+const EmployeeDashboardOverview = ({
+  employeeData,
+  setActivePage,
+}: {
+  employeeData: EmployeeData | null;
+  setActivePage: (p: string) => void;
+}) => {
+  if (!employeeData) {
+    return (
+      <div className="p-16 text-slate-400 flex justify-center items-center">
+        <Loader2 className="animate-spin h-8 w-8 text-lime-500" />
+      </div>
+    );
+  }
+
+  const totalLeaves = employeeData.leaves.casual + employeeData.leaves.sick;
+
   return (
-    <div className="space-y-6 w-full animate-fade-in-up">
-      <div className="flex justify-between items-end">
-        <div><h2 className="text-2xl font-bold text-slate-800">Dashboard</h2><p className="text-slate-500">Welcome back, here is what's happening today.</p></div>
-        <button onClick={() => setActivePage('chat')} className="bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-full text-sm font-bold shadow-lg shadow-slate-200 transition-all flex items-center gap-2"><MessageSquare size={18} className="text-lime-400"/> Ask AI Copilot</button>
+    <div className="space-y-6 w-full">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-4">
+        <div>
+          <h2 className="text-xl sm:text-2xl font-bold text-slate-800">Dashboard</h2>
+          <p className="text-sm text-slate-500">Welcome back, here is what's happening today.</p>
+        </div>
+        <button
+          onClick={() => setActivePage('chat')}
+          className="w-full sm:w-auto justify-center bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-full text-sm font-bold shadow-lg shadow-slate-200 transition-all flex items-center gap-2"
+        >
+          <MessageSquare size={18} className="text-lime-400" /> Ask AI Copilot
+        </button>
       </div>
 
-      <div className="relative bg-gradient-to-r from-lime-400 via-green-400 to-emerald-500 rounded-3xl p-8 shadow-lg overflow-hidden flex items-center justify-between">
-        <div className="absolute -top-10 -left-10 w-40 h-40 bg-white opacity-20 rounded-full blur-2xl animate-pulse"></div>
-        <div className="absolute -bottom-20 -right-20 w-64 h-64 bg-lime-200 opacity-20 rounded-full blur-3xl"></div>
-        
-        <div className="relative z-10 max-w-lg">
+      <div className="relative bg-gradient-to-r from-lime-500 via-green-500 to-emerald-500 rounded-3xl p-6 sm:p-8 shadow-lg overflow-hidden flex flex-col md:flex-row items-center justify-between gap-6">
+        <div className="absolute -top-10 -left-10 w-40 h-40 bg-white opacity-20 rounded-full blur-2xl" />
+        <div className="absolute -bottom-20 -right-20 w-64 h-64 bg-lime-200 opacity-20 rounded-full blur-3xl" />
+
+        <div className="relative z-10 max-w-lg w-full">
           <div className="inline-block px-3 py-1 bg-white/20 backdrop-blur-md border border-white/30 rounded-full text-white text-xs font-bold uppercase tracking-wider mb-3">
             Employee Portal
           </div>
-          <h2 className="text-4xl font-extrabold text-white mb-2 leading-tight">
-            Hi, {employeeData.name.split(' ')[0]}! <span className="inline-block origin-[70%_70%] animate-[wave_2s_infinite]">👋</span>
+          <h2 className="text-3xl sm:text-4xl font-extrabold text-white mb-2 leading-tight">
+            Hi, {employeeData.name.split(' ')[0]}!
           </h2>
-          <p className="text-white/90 text-lg mb-6">
-            Ready for a great day? Keep up the good work!
+          <p className="text-white/90 text-base sm:text-lg mb-6">
+            {employeeData.department} • Ready for a productive day?
           </p>
-          <div className="flex gap-3">
-             <button onClick={() => setActivePage('calendar')} className="bg-white text-green-600 px-5 py-2.5 rounded-xl font-bold shadow-md hover:scale-105 transition-transform flex items-center gap-2">
-                <CalendarIcon size={18}/> View Schedule
-             </button>
-             <button onClick={() => setActivePage('notifications')} className="bg-black/20 backdrop-blur-sm text-white border border-white/30 px-5 py-2.5 rounded-xl font-bold hover:bg-black/30 transition-all">
-                Apply Leave
-             </button>
+          <div className="flex flex-wrap gap-3">
+            <button
+              onClick={() => setActivePage('calendar')}
+              className="bg-white text-green-700 px-5 py-2.5 rounded-full text-sm font-bold shadow-md hover:scale-105 transition-transform flex items-center gap-2"
+            >
+              <CalendarIcon size={16} /> View Schedule
+            </button>
+            <button
+              onClick={() => setActivePage('notifications')}
+              className="bg-black/20 backdrop-blur-sm text-white border border-white/30 px-5 py-2.5 rounded-full text-sm font-bold hover:bg-black/30 transition-all"
+            >
+              Apply Leave
+            </button>
           </div>
         </div>
 
-        <div className="relative z-10 hidden md:block">
-           <img src={employeeData.image} alt="Welcome Character" className="w-48 h-48 object-cover rounded-full border-4 border-white/30 shadow-2xl animate-[float_4s_ease-in-out_infinite]" />
-           <div className="absolute -bottom-2 -left-4 bg-white p-2.5 rounded-2xl shadow-xl flex items-center gap-2 animate-[float_4s_ease-in-out_infinite_0.5s]">
-              <div className="w-8 h-8 rounded-full bg-lime-100 flex items-center justify-center text-lime-600"><CheckCircle size={16} /></div>
-              <div><p className="text-[10px] font-bold text-slate-400 uppercase">Status</p><p className="text-sm font-bold text-slate-800">Checked In</p></div>
-           </div>
+        <div className="relative z-10 hidden md:block shrink-0">
+          <img
+            src={employeeData.image}
+            alt={employeeData.name}
+            className="w-40 h-40 object-cover rounded-full border-4 border-white/40 shadow-2xl"
+          />
+          <div className="absolute -bottom-2 -left-4 bg-white p-2.5 rounded-2xl shadow-xl flex items-center gap-2">
+            <div className="w-8 h-8 rounded-full bg-lime-100 flex items-center justify-center text-lime-600">
+              <CheckCircle size={16} />
+            </div>
+            <div>
+              <p className="text-[10px] font-bold text-slate-400 uppercase">Status</p>
+              <p className="text-sm font-bold text-slate-800">Active</p>
+            </div>
+          </div>
         </div>
       </div>
 
       <div>
-        <h3 className="text-lg font-bold text-slate-800 mb-4">Leave Balance</h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-white p-8 rounded-[2rem] border border-slate-100 shadow-sm text-center hover:shadow-md transition-all"><div className="w-20 h-20 mx-auto bg-gradient-to-b from-lime-300 to-lime-500 rounded-full mb-4 flex items-center justify-center text-white font-bold text-2xl pt-1">{employeeData.leaves.casual}</div><h4 className="font-bold text-slate-700 text-lg">Casual</h4><p className="text-sm text-slate-400">Days Left</p></div>
-          <div className="bg-white p-8 rounded-[2rem] border border-slate-100 shadow-sm text-center hover:shadow-md transition-all"><div className="w-20 h-20 mx-auto bg-gradient-to-b from-orange-300 to-orange-500 rounded-full mb-4 flex items-center justify-center text-white font-bold text-2xl pt-1">{employeeData.leaves.sick}</div><h4 className="font-bold text-slate-700 text-lg">Sick</h4><p className="text-sm text-slate-400">Days Left</p></div>
-          <div className="bg-white p-8 rounded-[2rem] border border-slate-100 shadow-sm text-center hover:shadow-md transition-all"><div className="w-20 h-20 mx-auto bg-gradient-to-b from-blue-300 to-blue-500 rounded-full mb-4 flex items-center justify-center text-white font-bold text-2xl pt-1">{employeeData.leaves.privilege}</div><h4 className="font-bold text-slate-700 text-lg">Privilege</h4><p className="text-sm text-slate-400">Days Left</p></div>
+        <h3 className="text-lg font-bold text-slate-800 mb-4">Your Leave Balance</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
+          <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-100 shadow-sm text-center hover:shadow-md transition-all">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 mx-auto bg-gradient-to-b from-lime-400 to-lime-600 rounded-full mb-4 flex items-center justify-center text-white font-bold text-2xl">
+              {employeeData.leaves.casual}
+            </div>
+            <h4 className="font-bold text-slate-700 text-base sm:text-lg">Casual Leave</h4>
+            <p className="text-xs sm:text-sm text-slate-400">Days Remaining</p>
+          </div>
+          <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-100 shadow-sm text-center hover:shadow-md transition-all">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 mx-auto bg-gradient-to-b from-orange-400 to-orange-500 rounded-full mb-4 flex items-center justify-center text-white font-bold text-2xl">
+              {employeeData.leaves.sick}
+            </div>
+            <h4 className="font-bold text-slate-700 text-base sm:text-lg">Sick Leave</h4>
+            <p className="text-xs sm:text-sm text-slate-400">Days Remaining</p>
+          </div>
+          <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-100 shadow-sm text-center hover:shadow-md transition-all">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 mx-auto bg-gradient-to-b from-slate-700 to-slate-900 rounded-full mb-4 flex items-center justify-center text-white font-bold text-2xl">
+              {totalLeaves}
+            </div>
+            <h4 className="font-bold text-slate-700 text-base sm:text-lg">Total Available</h4>
+            <p className="text-xs sm:text-sm text-slate-400">Combined Balance</p>
+          </div>
         </div>
       </div>
     </div>
   );
 };
 
-// --- 4. UPDATED NOTIFICATIONS PAGE (REAL MONGODB DATA) ---
+// --- 4. LEAVE & NOTIFICATIONS PAGE (REAL MONGODB DATA) ---
 const NotificationsPage = ({ employeeData }: { employeeData: EmployeeData | null }) => {
-  const [activeTab, setActiveTab] = useState('new');
+  const [activeTab, setActiveTab] = useState<'new' | 'history'>('new');
   const [leaveType, setLeaveType] = useState('Casual Leave');
-  const [startDate, setStartDate] = useState(''); 
+  const [startDate, setStartDate] = useState('');
   const [days, setDays] = useState('');
   const [reason, setReason] = useState('');
   const [myRequests, setMyRequests] = useState<any[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     const loadTickets = async () => {
@@ -363,231 +457,429 @@ const NotificationsPage = ({ employeeData }: { employeeData: EmployeeData | null
       try {
         const response = await fetchTickets();
         if (response.status === 'success') {
-           const myTix = response.data.filter((req: any) => req.employee_id === employeeData.id);
-           setMyRequests(myTix);
+          const myTix = (response.data || []).filter((req: any) => req.employee_id === employeeData.id);
+          setMyRequests(myTix);
         }
-      } catch (err) { console.error("Error loading tickets:", err); }
+      } catch (err) {
+        console.error('Error loading tickets:', err);
+      }
     };
     if (activeTab === 'history') loadTickets();
   }, [activeTab, employeeData]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!days || !reason || !startDate) return alert("Please fill in all fields.");
-    if (!employeeData) return alert("User data not loaded.");
+    setFeedback(null);
 
+    if (!days || !reason.trim() || !startDate) {
+      setFeedback({ type: 'error', text: 'Please fill in Leave Type, Start Date, Days, and Reason.' });
+      return;
+    }
+    if (!employeeData) {
+      setFeedback({ type: 'error', text: 'User profile is still loading. Please wait a moment.' });
+      return;
+    }
+
+    setSubmitting(true);
     try {
       await createTicket({
         employee_id: employeeData.id,
         employee_name: employeeData.name,
         type: leaveType,
-        startDate: startDate,
-        days: days,
-        reason: reason,
-        role: employeeData.role
+        startDate,
+        days,
+        reason: reason.trim(),
+        role: employeeData.role,
       });
-      alert("Request Sent to HR!"); 
-      setDays(''); setReason(''); setStartDate(''); setActiveTab('history');
-    } catch(err) {
-      alert("Failed to send request. Is backend running?");
+      setFeedback({ type: 'success', text: 'Leave request sent to HR for approval!' });
+      setDays('');
+      setReason('');
+      setStartDate('');
+      setActiveTab('history');
+    } catch {
+      setFeedback({ type: 'error', text: 'Failed to send request. Please try again.' });
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
-    <div className="flex flex-col bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden animate-fade-in-up w-full">
-      <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-white shrink-0">
-        <div><h2 className="text-xl font-bold text-slate-800">Leave & Notifications</h2><p className="text-sm text-slate-500">Manage your leaves and view updates</p></div>
-        <div className="flex bg-slate-100 rounded-lg p-1 border border-slate-200">
-           <button onClick={() => setActiveTab('new')} className={`px-4 py-1.5 text-sm font-medium rounded-md transition-all ${activeTab === 'new' ? 'bg-lime-500 text-white shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>New Request</button>
-           <button onClick={() => setActiveTab('history')} className={`px-4 py-1.5 text-sm font-medium rounded-md transition-all ${activeTab === 'history' ? 'bg-lime-500 text-white shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>History</button>
+    <div className="flex flex-col bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden w-full">
+      <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 bg-white">
+        <div>
+          <h2 className="text-lg sm:text-xl font-bold text-slate-800">Leave & Alerts</h2>
+          <p className="text-xs sm:text-sm text-slate-500">Submit leave requests and track HR approval status.</p>
+        </div>
+        <div className="flex bg-slate-100 rounded-full p-1 border border-slate-200 w-fit">
+          <button
+            onClick={() => setActiveTab('new')}
+            className={`px-4 py-1.5 text-xs sm:text-sm font-bold rounded-full transition-all ${
+              activeTab === 'new' ? 'bg-lime-500 text-white shadow-sm' : 'text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            New Request
+          </button>
+          <button
+            onClick={() => setActiveTab('history')}
+            className={`px-4 py-1.5 text-xs sm:text-sm font-bold rounded-full transition-all ${
+              activeTab === 'history' ? 'bg-lime-500 text-white shadow-sm' : 'text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            History
+          </button>
         </div>
       </div>
-      <div className="p-8 bg-slate-50/50">
-         <div className="w-full">
-            {activeTab === 'new' && (
-                <div className="bg-white p-8 rounded-3xl shadow-sm border border-slate-100 w-full">
-                <h3 className="font-bold text-slate-800 text-lg mb-1">Request Time Off</h3>
-                <p className="text-slate-500 text-sm mb-6">Send a notification to HR for approval.</p>
-                <form onSubmit={handleSubmit} className="space-y-6">
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                        <div><label className="block text-xs font-bold text-slate-500 uppercase mb-2">Leave Type</label><select value={leaveType} onChange={(e) => setLeaveType(e.target.value)} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-lime-500 transition-colors"><option>Casual Leave</option><option>Sick Leave</option><option>Privilege Leave</option></select></div>
-                        <div><label className="block text-xs font-bold text-slate-500 uppercase mb-2">Start Date</label><input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-lime-500 transition-colors"/></div>
-                        <div><label className="block text-xs font-bold text-slate-500 uppercase mb-2">Days Required</label><input type="number" value={days} onChange={(e) => setDays(e.target.value)} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-lime-500 transition-colors" placeholder="e.g. 2"/></div>
-                    </div>
-                    <div><label className="block text-xs font-bold text-slate-500 uppercase mb-2">Reason</label><textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={4} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-lime-500 transition-colors" placeholder="Briefly explain why you need time off..."></textarea></div>
-                    <button type="submit" className="w-full bg-lime-500 hover:bg-lime-600 text-slate-900 py-3 rounded-xl font-bold transition-all flex items-center justify-center gap-2 shadow-md shadow-lime-100"><Send size={18} /> Send Request to HR</button>
-                </form>
+
+      <div className="p-4 sm:p-8 bg-slate-50/50 space-y-4">
+        {feedback && (
+          <div
+            className={`px-4 py-3 rounded-2xl text-sm flex items-center justify-between border ${
+              feedback.type === 'success'
+                ? 'bg-lime-50 border-lime-200 text-lime-800'
+                : 'bg-red-50 border-red-200 text-red-700'
+            }`}
+          >
+            <span>{feedback.text}</span>
+            <button onClick={() => setFeedback(null)} className="text-xs font-bold ml-4">
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {activeTab === 'new' && (
+          <div className="bg-white p-5 sm:p-8 rounded-3xl shadow-sm border border-slate-100 w-full">
+            <h3 className="font-bold text-slate-800 text-lg mb-1">Request Time Off</h3>
+            <p className="text-slate-500 text-sm mb-6">Send a leave request directly to HR for approval.</p>
+            <form onSubmit={handleSubmit} className="space-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Leave Type</label>
+                  <select
+                    value={leaveType}
+                    onChange={(e) => setLeaveType(e.target.value)}
+                    className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-lime-500 transition-colors"
+                  >
+                    <option>Casual Leave</option>
+                    <option>Sick Leave</option>
+                    <option>Privilege Leave</option>
+                  </select>
                 </div>
-            )}
-            {activeTab === 'history' && (
-                <div className="space-y-4">
-                {myRequests.length === 0 ? <div className="text-center py-10 text-slate-400">No requests found.</div> : myRequests.map((req) => (
-                    <div key={req._id} className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-4 w-full">
-                        <div className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 ${req.status === 'Approved' ? 'bg-green-100 text-green-600' : req.status === 'Rejected' ? 'bg-red-100 text-red-600' : 'bg-orange-100 text-orange-600'}`}>{req.status === 'Approved' ? <CheckCircle size={20}/> : req.status === 'Rejected' ? <AlertCircle size={20}/> : <Clock size={20}/>}</div>
-                        <div className="flex-1"><div className="flex justify-between"><h4 className="font-bold text-slate-800">{req.type} ({req.days} days)</h4><span className="text-xs text-slate-400">{req.date}</span></div><p className="text-xs text-slate-500 font-medium mt-1">Requested Start Date: {req.startDate || 'N/A'}</p><p className="text-sm text-slate-500 mt-1">Reason: {req.reason}</p><p className={`text-xs font-bold mt-2 ${req.status === 'Approved' ? 'text-green-600' : req.status === 'Rejected' ? 'text-red-600' : 'text-orange-500'}`}>Status: {req.status}</p></div>
-                    </div>
-                ))}
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Start Date</label>
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-lime-500 transition-colors"
+                  />
                 </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Days Required</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={days}
+                    onChange={(e) => setDays(e.target.value)}
+                    className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-lime-500 transition-colors"
+                    placeholder="e.g. 2"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Reason</label>
+                <textarea
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  rows={4}
+                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-lime-500 transition-colors"
+                  placeholder="Briefly explain why you need time off..."
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full bg-lime-500 hover:bg-lime-600 disabled:bg-slate-300 text-slate-900 py-3 rounded-full font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-md shadow-lime-100"
+              >
+                {submitting ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
+                {submitting ? 'Submitting...' : 'Send Request to HR'}
+              </button>
+            </form>
+          </div>
+        )}
+
+        {activeTab === 'history' && (
+          <div className="space-y-4">
+            {myRequests.length === 0 ? (
+              <div className="text-center py-12 text-slate-400 bg-white rounded-3xl border border-slate-100">
+                No leave requests found.
+              </div>
+            ) : (
+              myRequests.map((req) => (
+                <div
+                  key={req._id}
+                  className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-100 flex flex-col sm:flex-row sm:items-center gap-4 w-full"
+                >
+                  <div
+                    className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 ${
+                      req.status === 'Approved'
+                        ? 'bg-green-100 text-green-600'
+                        : req.status === 'Rejected'
+                        ? 'bg-red-100 text-red-600'
+                        : 'bg-orange-100 text-orange-600'
+                    }`}
+                  >
+                    {req.status === 'Approved' ? (
+                      <CheckCircle size={20} />
+                    ) : req.status === 'Rejected' ? (
+                      <AlertCircle size={20} />
+                    ) : (
+                      <Clock size={20} />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <h4 className="font-bold text-slate-800 text-sm sm:text-base">
+                        {req.type} ({req.days} days)
+                      </h4>
+                      <span className="text-xs text-slate-400">{req.date}</span>
+                    </div>
+                    <p className="text-xs text-slate-500 font-medium mt-1">
+                      Start Date: {req.startDate || 'N/A'}
+                    </p>
+                    <p className="text-sm text-slate-600 mt-1">{req.reason}</p>
+                    <p
+                      className={`text-xs font-bold mt-2 ${
+                        req.status === 'Approved'
+                          ? 'text-green-600'
+                          : req.status === 'Rejected'
+                          ? 'text-red-600'
+                          : 'text-orange-500'
+                      }`}
+                    >
+                      Status: {req.status}
+                    </p>
+                  </div>
+                </div>
+              ))
             )}
-         </div>
+          </div>
+        )}
       </div>
     </div>
   );
 };
 
-// --- 5. UPDATED MY TEAM PAGE (REAL MONGODB DATA) ---
-const MyTeam = ({ currentUserId }: { currentUserId: string }) => {
+// --- 5. MY TEAM PAGE (REAL MONGODB DATA + SEARCH) ---
+const MyTeam = ({ currentUserId, department }: { currentUserId: string; department: string }) => {
   const [teamMembers, setTeamMembers] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
     const fetchTeam = async () => {
+      setLoading(true);
       try {
         const response = await fetchAllEmployees();
         if (response.status === 'success') {
-          // Filter to only show 'employees' and exclude the currently logged in user
-          const colleagues = response.data.filter((u: any) => u.role === 'employee' && u._id !== currentUserId);
+          const colleagues = (response.data || []).filter((u: any) => u._id !== currentUserId);
           setTeamMembers(colleagues);
         }
       } catch (error) {
-        console.error("Failed to fetch team:", error);
+        console.error('Failed to fetch team:', error);
+      } finally {
+        setLoading(false);
       }
     };
     fetchTeam();
   }, [currentUserId]);
 
+  const filteredTeam = teamMembers.filter((m) => {
+    const q = searchQuery.toLowerCase();
+    return (
+      !q ||
+      (m.name || '').toLowerCase().includes(q) ||
+      (m.department || '').toLowerCase().includes(q) ||
+      (m.email || '').toLowerCase().includes(q)
+    );
+  });
+
   return (
-    <div className="w-full space-y-6 animate-fade-in-up">
-      <div className="flex justify-between items-end">
+    <div className="w-full space-y-6">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800">My Team</h2>
-          <p className="text-slate-500">Engineering & Product Department</p>
+          <h2 className="text-xl sm:text-2xl font-bold text-slate-800">My Team ({filteredTeam.length})</h2>
+          <p className="text-sm text-slate-500">{department || 'Company'} Directory</p>
+        </div>
+        <div className="relative w-full sm:w-64">
+          <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search teammates..."
+            className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-full text-sm focus:outline-none focus:border-lime-500"
+          />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {teamMembers.map((member, idx) => (
-          <div key={idx} className="bg-white rounded-3xl p-6 shadow-sm border border-slate-100 text-center hover:shadow-lg hover:-translate-y-2 transition-all duration-300" style={{ animationDelay: `${idx * 100}ms` }}>
-            <div className="relative inline-block mb-4">
-               {/* Use auto-generated initials image if no profile pic exists */}
-               <img src={localStorage.getItem(`profile_pic_${member._id}`) || `https://ui-avatars.com/api/?name=${member.name}&background=random`} alt={member.name} className="w-24 h-24 rounded-full object-cover border-4 border-slate-50 shadow-sm mx-auto"/>
-               <div className={`absolute bottom-1 right-1 w-4 h-4 rounded-full border-2 border-white bg-green-500`}></div>
-            </div>
-            <h3 className="font-bold text-slate-800 text-lg">{member.name}</h3>
-            <p className="text-lime-600 font-medium text-sm mb-4">{member.department}</p>
-            
-            <div className="flex items-center justify-center gap-2 text-xs text-slate-500 bg-slate-50 py-2 rounded-lg mb-4">
-              <Mail size={14}/> {member.email}
-            </div>
+      {loading ? (
+        <div className="py-16 flex justify-center">
+          <Loader2 className="animate-spin h-8 w-8 text-lime-500" />
+        </div>
+      ) : filteredTeam.length === 0 ? (
+        <div className="bg-white rounded-3xl p-12 text-center text-slate-400 border border-slate-100">
+          No team members found.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+          {filteredTeam.map((member) => (
+            <div
+              key={member._id}
+              className="bg-white rounded-3xl p-6 shadow-sm border border-slate-100 text-center hover:shadow-md transition-all duration-300 flex flex-col justify-between"
+            >
+              <div>
+                <div className="relative inline-block mb-4">
+                  <img
+                    src={
+                      localStorage.getItem(`profile_pic_${member._id}`) ||
+                      `https://ui-avatars.com/api/?name=${encodeURIComponent(member.name || 'User')}&background=random`
+                    }
+                    alt={member.name}
+                    className="w-20 h-20 rounded-full object-cover border-4 border-slate-50 shadow-sm mx-auto"
+                  />
+                  <div className="absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full border-2 border-white bg-green-500" />
+                </div>
+                <h3 className="font-bold text-slate-800 text-base truncate">{member.name}</h3>
+                <p className="text-lime-600 font-medium text-xs sm:text-sm mb-4 capitalize">
+                  {member.department || 'General'}
+                </p>
+              </div>
 
-            <div className="flex justify-center gap-3">
-               <button className="p-2.5 bg-slate-900 text-white rounded-full hover:bg-lime-500 transition-colors shadow-md"><MessageSquare size={16}/></button>
-               <button className="p-2.5 border border-slate-200 text-slate-600 rounded-full hover:bg-slate-50 transition-colors"><Phone size={16}/></button>
+              <a
+                href={`mailto:${member.email}`}
+                className="flex items-center justify-center gap-2 text-xs font-semibold text-slate-600 bg-slate-50 hover:bg-lime-50 hover:text-lime-700 py-2.5 px-3 rounded-full border border-slate-100 transition-colors truncate"
+                title={`Email ${member.name}`}
+              >
+                <Mail size={14} className="shrink-0" />
+                <span className="truncate">{member.email}</span>
+              </a>
             </div>
-          </div>
-        ))}
-        {teamMembers.length === 0 && <p className="col-span-4 text-center text-slate-500 py-10">No team members found in database.</p>}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
 
-
-// --- 6. PAYSLIPS PAGE ---
-const EmployeePayslips = () => {
-  return (
-    <div className="w-full space-y-6 animate-fade-in-up">
-      <div className="flex justify-between items-end">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-800">Payroll & Payslips</h2>
-          <p className="text-slate-500">View your salary breakdown and history</p>
-        </div>
-        <button className="bg-lime-500 hover:bg-lime-600 text-slate-900 px-5 py-2.5 rounded-full text-sm font-bold shadow-md transition-all flex items-center gap-2">
-          <Download size={18}/> Download Oct Payslip
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-1 bg-slate-900 text-white p-8 rounded-3xl shadow-xl relative overflow-hidden flex flex-col justify-center min-h-[300px]">
-          <div className="absolute -right-10 -bottom-10 w-40 h-40 bg-lime-500 opacity-20 rounded-full blur-2xl"></div>
-          <div className="relative z-10 text-center">
-            <div className="w-16 h-16 bg-white/10 rounded-full flex items-center justify-center mx-auto mb-4 backdrop-blur-sm">
-              <DollarSign size={32} className="text-lime-400"/>
-            </div>
-            <p className="text-slate-400 font-medium mb-1 uppercase tracking-wider text-xs">Net Salary (Oct 2025)</p>
-            <h1 className="text-5xl font-extrabold text-white mb-2">$4,250.00</h1>
-            <span className="inline-block bg-green-500/20 text-green-400 text-xs font-bold px-3 py-1 rounded-full border border-green-500/30 mt-2">Paid on Oct 31</span>
-          </div>
-        </div>
-        <div className="lg:col-span-2 bg-white rounded-3xl p-8 border border-slate-100 shadow-sm flex flex-col md:flex-row gap-8">
-           <div className="flex-1 space-y-4">
-             <h3 className="font-bold text-slate-800 flex items-center gap-2 border-b border-slate-100 pb-3"><Plus size={18} className="text-green-500"/> Earnings</h3>
-             <div className="flex justify-between text-sm"><span className="text-slate-500">Basic Salary</span><span className="font-bold text-slate-800">$3,500.00</span></div>
-             <div className="flex justify-between text-sm"><span className="text-slate-500">House Rent Allowance</span><span className="font-bold text-slate-800">$800.00</span></div>
-             <div className="flex justify-between text-sm"><span className="text-slate-500">Special Allowance</span><span className="font-bold text-slate-800">$450.00</span></div>
-             <div className="flex justify-between text-sm pt-3 border-t border-slate-50"><span className="font-bold text-slate-800">Gross Earnings</span><span className="font-bold text-green-600">$4,750.00</span></div>
-           </div>
-           <div className="flex-1 space-y-4">
-             <h3 className="font-bold text-slate-800 flex items-center gap-2 border-b border-slate-100 pb-3"><X size={18} className="text-red-500"/> Deductions</h3>
-             <div className="flex justify-between text-sm"><span className="text-slate-500">Income Tax (TDS)</span><span className="font-bold text-slate-800">$350.00</span></div>
-             <div className="flex justify-between text-sm"><span className="text-slate-500">Provident Fund (PF)</span><span className="font-bold text-slate-800">$150.00</span></div>
-             <div className="flex justify-between text-sm pt-3 border-t border-slate-50"><span className="font-bold text-slate-800">Total Deductions</span><span className="font-bold text-red-500">$500.00</span></div>
-           </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-
-// --- 7. UPDATED PROFILE WITH EDITABLE IMAGE VIA LOCALSTORAGE ---
-const EmployeeProfile = ({ data, onImageChange }: { data: EmployeeData | null, onImageChange: any }) => {
-  if (!data) return <div>Loading...</div>;
+// --- 6. PROFILE PAGE (REAL DATA + AVATAR UPLOAD) ---
+const EmployeeProfile = ({
+  data,
+  onImageChange,
+}: {
+  data: EmployeeData | null;
+  onImageChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+}) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [phone, setPhone] = useState(data.phone); 
-  const [activeModal, setActiveModal] = useState<'none' | 'password' | 'notifications'>('none');
-  const handleSave = () => { setActiveModal('none'); alert("Settings Updated Successfully!"); };
+
+  if (!data) {
+    return (
+      <div className="p-16 flex justify-center">
+        <Loader2 className="animate-spin h-8 w-8 text-lime-500" />
+      </div>
+    );
+  }
 
   return (
-    <div className="w-full space-y-8 animate-fade-in-up">
-      <div className="bg-white rounded-3xl p-8 shadow-sm border border-slate-100 flex flex-col md:flex-row items-center md:items-start gap-8 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-full h-24 bg-gradient-to-r from-lime-50 to-green-50 opacity-50"></div>
-        <div className="relative mt-4 md:mt-0 group"><img src={data.image} className="w-32 h-32 rounded-full border-4 border-white shadow-xl relative z-10 object-cover" alt="Profile" /><button onClick={() => fileInputRef.current?.click()} className="absolute bottom-1 right-1 z-20 bg-slate-900 text-white p-2 rounded-full shadow-md hover:bg-lime-500 transition-colors"><Camera size={16} /></button><input type="file" ref={fileInputRef} onChange={onImageChange} className="hidden" accept="image/*" /></div>
-        <div className="flex-1 text-center md:text-left relative z-10 pt-6"><h1 className="text-3xl font-bold text-slate-800">{data.name}</h1><p className="text-lime-600 font-medium text-lg mb-4">{data.role}</p><div className="flex flex-wrap justify-center md:justify-start gap-4 text-slate-500 text-sm"><span className="flex items-center gap-1 bg-white px-3 py-1 rounded-full border border-slate-100 shadow-sm"><MapPin size={14}/> {data.location}</span><span className="flex items-center gap-1 bg-white px-3 py-1 rounded-full border border-slate-100 shadow-sm"><Clock size={14}/> Full-Time</span></div></div>
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full">
-        <div className="bg-white p-8 rounded-3xl shadow-sm border border-slate-100">
-          <h3 className="font-bold text-slate-800 mb-6 flex items-center gap-2 text-lg"><User size={20} className="text-lime-600"/> Personal Details</h3>
-          <div className="space-y-6">
-            <div className="border-b border-slate-50 pb-4"><label className="text-xs text-slate-400 uppercase font-bold tracking-wider">Employee ID</label><p className="font-medium text-slate-700 mt-1">{data.id}</p></div>
-            <div className="border-b border-slate-50 pb-4"><label className="text-xs text-slate-400 uppercase font-bold tracking-wider">Email</label><p className="font-medium text-slate-700 mt-1">{data.email}</p></div>
-            <div>
-              <label className="text-xs text-slate-400 uppercase font-bold tracking-wider">Phone</label>
-              <input type="text" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full mt-1 font-medium text-slate-700 bg-transparent border-b border-slate-200 focus:border-lime-500 outline-none transition-colors" />
-            </div>
+    <div className="w-full max-w-4xl space-y-6">
+      <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-100 flex flex-col md:flex-row items-center md:items-start gap-6 sm:gap-8 relative overflow-hidden">
+        <div className="absolute top-0 right-0 w-full h-24 bg-gradient-to-r from-lime-50 to-green-50 opacity-70" />
+        <div className="relative mt-2 md:mt-0 shrink-0">
+          <img
+            src={data.image}
+            className="w-24 h-24 sm:w-32 sm:h-32 rounded-full border-4 border-white shadow-xl relative z-10 object-cover"
+            alt={data.name}
+          />
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            className="absolute bottom-1 right-1 z-20 bg-slate-900 text-white p-2 rounded-full shadow-md hover:bg-lime-500 transition-colors"
+            title="Change profile picture"
+          >
+            <Camera size={16} />
+          </button>
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={onImageChange}
+            className="hidden"
+            accept="image/*"
+          />
+        </div>
+        <div className="flex-1 text-center md:text-left relative z-10 pt-2">
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-800">{data.name}</h1>
+          <p className="text-lime-600 font-medium text-base sm:text-lg mb-4 capitalize">{data.role}</p>
+          <div className="flex flex-wrap justify-center md:justify-start gap-2.5 text-slate-600 text-xs sm:text-sm">
+            <span className="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-full border border-slate-100">
+              <Briefcase size={14} className="text-lime-600" /> {data.department}
+            </span>
+            <span className="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-full border border-slate-100">
+              <MapPin size={14} className="text-lime-600" /> Active Employee
+            </span>
           </div>
         </div>
-        <div className="bg-white p-8 rounded-3xl shadow-sm border border-slate-100"><h3 className="font-bold text-slate-800 mb-6 flex items-center gap-2 text-lg"><Shield size={20} className="text-lime-600"/> Settings</h3><div className="space-y-6"><div className="flex justify-between items-center border-b border-slate-50 pb-4"><div><label className="text-xs text-slate-400 uppercase font-bold tracking-wider">Password</label><p className="font-medium text-slate-700 mt-1">••••••••••••</p></div><button onClick={() => setActiveModal('password')} className="text-lime-600 text-sm font-bold hover:underline">Update</button></div><div className="flex justify-between items-center"><div><label className="text-xs text-slate-400 uppercase font-bold tracking-wider">Notifications</label><p className="font-medium text-slate-500 mt-1 text-sm">Email & Slack</p></div><button onClick={() => setActiveModal('notifications')} className="text-slate-400 text-sm font-bold hover:text-lime-600">Edit</button></div></div></div>
       </div>
-      {activeModal === 'password' && (<EditModal title="Update Password" onClose={() => setActiveModal('none')}><div className="space-y-4"><div><label className="block text-sm font-medium text-slate-700 mb-1">Current Password</label><input type="password" className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-lime-500 outline-none"/></div><div><label className="block text-sm font-medium text-slate-700 mb-1">New Password</label><input type="password" className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-lime-500 outline-none"/></div><button onClick={handleSave} className="w-full bg-slate-900 text-white py-2.5 rounded-lg font-bold text-sm hover:bg-slate-800">Update Password</button></div></EditModal>)}
-      {activeModal === 'notifications' && (<EditModal title="Notification Preferences" onClose={() => setActiveModal('none')}><div className="space-y-4">{['Email Notifications', 'Slack Alerts', 'Browser Push', 'SMS Alerts'].map(opt => (<label key={opt} className="flex items-center gap-3 p-3 border border-slate-100 rounded-xl hover:bg-slate-50 cursor-pointer"><input type="checkbox" defaultChecked className="w-4 h-4 text-lime-500 rounded focus:ring-lime-500"/><span className="text-sm font-medium text-slate-700">{opt}</span></label>))}<button onClick={handleSave} className="w-full bg-lime-500 text-white py-2.5 rounded-lg font-bold text-sm hover:bg-lime-600 shadow-lg shadow-lime-200">Save Preferences</button></div></EditModal>)}
+
+      <div className="bg-white p-6 sm:p-8 rounded-3xl shadow-sm border border-slate-100">
+        <h3 className="font-bold text-slate-800 mb-6 flex items-center gap-2 text-lg">
+          <User size={20} className="text-lime-600" /> Employee Record
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100">
+            <label className="text-xs text-slate-400 uppercase font-bold tracking-wider">Official HR ID</label>
+            <p className="font-bold text-slate-800 mt-1 font-mono">{data.employee_id || data.id}</p>
+          </div>
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100">
+            <label className="text-xs text-slate-400 uppercase font-bold tracking-wider">Email Address</label>
+            <p className="font-medium text-slate-800 mt-1 truncate">{data.email}</p>
+          </div>
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100">
+            <label className="text-xs text-slate-400 uppercase font-bold tracking-wider">Department</label>
+            <p className="font-medium text-slate-800 mt-1 capitalize">{data.department}</p>
+          </div>
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100">
+            <label className="text-xs text-slate-400 uppercase font-bold tracking-wider">Leave Balances</label>
+            <p className="font-medium text-slate-800 mt-1">
+              {data.leaves.casual} Casual • {data.leaves.sick} Sick
+            </p>
+          </div>
+        </div>
+      </div>
     </div>
   );
 };
 
-// --- 8. MAIN DASHBOARD COMPONENT (REAL API DATA) ---
-interface EmployeeDashboardProps { onLogout: () => void; }
+// --- 7. MAIN DASHBOARD COMPONENT ---
+interface EmployeeDashboardProps {
+  onLogout: () => void;
+}
 
 const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({ onLogout }) => {
-  const [activePage, setActivePage] = useState('dashboard');
+  const { page } = useParams<{ page?: string }>();
+  const navigate = useNavigate();
+  const activePage = page || 'dashboard';
+  const setActivePage = (nextPage: string) => navigate(`/employee/${nextPage}`);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [employeeData, setEmployeeData] = useState<EmployeeData | null>(null);
+  const [rawUser, setRawUser] = useState<any>(null);
 
-  // LIFTED CHAT STATE: This ensures chat history persists when changing pages
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
-    { id: 1, sender: 'ai', text: 'Hi! 👋 I am your Innvoix HR Assistant.\n\nI can help you with:\n• Checking leave balances\n• Applying for leave\n• Company policies\n\nHow can I help you today?' }
+    {
+      id: 1,
+      sender: 'ai',
+      text: 'Hi! 👋 I am your Innvoix HR Assistant.\n\nI can help you with:\n• Checking leave balances\n• Applying for leave\n• Company policies\n\nHow can I help you today?',
+    },
   ]);
 
-  // FETCH REAL DATA ON LOAD
   useEffect(() => {
     const loadData = async () => {
       const userId = localStorage.getItem('current_user_id');
@@ -595,23 +887,29 @@ const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({ onLogout }) => {
         try {
           const res = await fetchUserProfile(userId);
           if (res.status === 'success') {
-            const savedImage = localStorage.getItem(`profile_pic_${res.data.id}`);
-            const generatedAvatar = `https://ui-avatars.com/api/?name=${res.data.name}&background=84cc16&color=fff&size=150`;
+            setRawUser(res.data);
+            if (res.data.preferences?.compact_sidebar !== undefined) {
+              setIsSidebarCollapsed(Boolean(res.data.preferences.compact_sidebar));
+            }
+            const generatedAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(res.data.name)}&background=84cc16&color=fff&size=150`;
+            const avatarImage = res.data.has_avatar ? getUserAvatarUrl(res.data.id) : generatedAvatar;
 
             setEmployeeData({
               id: res.data.id,
+              employee_id: res.data.employee_id || res.data.id,
               name: res.data.name,
               role: res.data.role,
-              department: res.data.department,
+              department: res.data.department || 'General',
               email: res.data.email,
-              phone: "Not Set",
-              location: "Remote",
-              image: savedImage || generatedAvatar, 
-              leaves: { casual: res.data.casual_leaves_left, sick: res.data.sick_leaves_left, privilege: 15 }
+              image: avatarImage,
+              leaves: {
+                casual: res.data.casual_leaves_left ?? 0,
+                sick: res.data.sick_leaves_left ?? 0,
+              },
             });
           }
         } catch (error) {
-          console.error("Failed to load user profile:", error);
+          console.error('Failed to load user profile:', error);
         }
       }
     };
@@ -622,7 +920,7 @@ const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({ onLogout }) => {
     if (e.target.files && e.target.files[0] && employeeData) {
       const file = e.target.files[0];
       const reader = new FileReader();
-      
+
       reader.onloadend = () => {
         const base64String = reader.result as string;
         localStorage.setItem(`profile_pic_${employeeData.id}`, base64String);
@@ -633,60 +931,111 @@ const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({ onLogout }) => {
   };
 
   const renderContent = () => {
-    switch(activePage) {
-      case 'dashboard': return <EmployeeDashboardOverview employeeData={employeeData} setActivePage={setActivePage} />;
-      case 'chat': return <AIChatPage userId={employeeData?.id || 'emp_001'} messages={chatMessages} setMessages={setChatMessages} />; 
-      case 'calendar': return <CalendarPage setActivePage={setActivePage} />; 
-      case 'employees': return <MyTeam currentUserId={employeeData?.id || ''} />;
-      case 'payroll': return <EmployeePayslips />;
-      case 'notifications': return <NotificationsPage employeeData={employeeData} />; 
-      case 'profile': return <EmployeeProfile data={employeeData} onImageChange={handleImageChange} />;
-      default: return <EmployeeDashboardOverview employeeData={employeeData} setActivePage={setActivePage} />;
+    switch (activePage) {
+      case 'dashboard':
+        return <EmployeeDashboardOverview employeeData={employeeData} setActivePage={setActivePage} />;
+      case 'chat':
+        return (
+          <AIChatPage
+            userId={employeeData?.employee_id || employeeData?.id || 'emp_001'}
+            messages={chatMessages}
+            setMessages={setChatMessages}
+          />
+        );
+      case 'calendar':
+        return <CalendarPage setActivePage={setActivePage} timezone={rawUser?.preferences?.timezone} />;
+      case 'employees':
+        return (
+          <MyTeam
+            currentUserId={employeeData?.id || ''}
+            department={employeeData?.department || 'Company'}
+          />
+        );
+      case 'notifications':
+        return <NotificationsPage employeeData={employeeData} />;
+      case 'settings':
+        return (
+          <SettingsSection
+            userData={rawUser}
+            onPreferencesSaved={(prefs) => {
+              setIsSidebarCollapsed(Boolean(prefs.compact_sidebar));
+              setRawUser((prev: any) => (prev ? { ...prev, preferences: prefs } : prev));
+            }}
+            onLogout={onLogout}
+          />
+        );
+      case 'profile':
+        return (
+          <ProfileSection
+            userData={rawUser}
+            onProfileUpdated={(updated) => {
+              setRawUser(updated);
+              setEmployeeData((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      name: updated.name,
+                      email: updated.email,
+                      department: updated.department || prev.department,
+                    }
+                  : prev
+              );
+            }}
+          />
+        );
+      default:
+        return <EmployeeDashboardOverview employeeData={employeeData} setActivePage={setActivePage} />;
     }
   };
 
   return (
     <div className="flex min-h-screen bg-[#F8F9FA] font-sans text-slate-900 relative">
-      
-      <Sidebar 
-        activePage={activePage} 
-        setActivePage={setActivePage} 
-        onLogout={onLogout} 
-        role="employee" 
+      <Sidebar
+        activePage={activePage}
+        setActivePage={setActivePage}
+        onLogout={onLogout}
+        role="employee"
         user={employeeData ? { name: employeeData.name, role: employeeData.role, image: employeeData.image } : undefined}
         isCollapsed={isSidebarCollapsed}
         toggleSidebar={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
       />
-      
-      <main className={`flex-1 p-8 transition-all duration-300 w-full ${isSidebarCollapsed ? 'ml-20' : 'ml-64'}`}>
-        
-        <header className="mb-8 flex justify-between items-center w-full">
-          <h1 className="text-2xl font-bold text-slate-400 capitalize tracking-tight">
-            {activePage === 'dashboard' ? 'Overview' : activePage.replace('-', ' ')}
-          </h1>
-          
-          <div className="flex items-center gap-4">
-             <button className="w-10 h-10 bg-white rounded-full flex items-center justify-center shadow-sm border border-slate-200 text-slate-500 hover:text-lime-600 transition-all relative" onClick={() => setActivePage('notifications')}>
-               <BellRing size={20} />
-             </button>
-             <div className="h-8 w-px bg-slate-200 mx-2"></div>
-             
-             <div className="text-right hidden md:block">
-                <p className="text-sm font-bold text-slate-700">{employeeData?.name || 'Loading...'}</p>
-                <p className="text-xs text-slate-400">{employeeData?.role || '...'}</p>
-             </div>
-             <img 
-               src={employeeData?.image || "https://ui-avatars.com/api/?name=User&background=84cc16&color=fff"} 
-               className="w-10 h-10 rounded-full border-2 border-white shadow-sm cursor-pointer object-cover bg-slate-200" 
-               onClick={() => setActivePage('profile')} 
-               alt="profile"
-             />
+
+      <main className={`flex-1 min-w-0 p-4 sm:p-6 md:p-8 transition-all duration-300 w-full ml-0 ${isSidebarCollapsed ? 'md:ml-20' : 'md:ml-64'}`}>
+        <header className="mb-4 sm:mb-6 flex justify-between md:justify-end items-center gap-3 w-full">
+          <button
+            onClick={() => setMobileMenuOpen(true)}
+            className="md:hidden p-2 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+            aria-label="Open menu"
+          >
+            <Menu size={20} />
+          </button>
+
+          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+            <button
+              className="w-10 h-10 bg-white rounded-full flex items-center justify-center shadow-sm border border-slate-200 text-slate-500 hover:text-lime-600 transition-all relative"
+              onClick={() => setActivePage('notifications')}
+              aria-label="Leave & Alerts"
+            >
+              <BellRing size={20} />
+            </button>
+            <div className="h-8 w-px bg-slate-200 hidden sm:block" />
+
+            <div className="text-right hidden md:block">
+              <p className="text-sm font-bold text-slate-700">{employeeData?.name || 'Loading...'}</p>
+              <p className="text-xs text-slate-400 capitalize">{employeeData?.role || '...'}</p>
+            </div>
+            <img
+              src={employeeData?.image || 'https://ui-avatars.com/api/?name=User&background=84cc16&color=fff'}
+              className="w-10 h-10 rounded-full border-2 border-white shadow-sm cursor-pointer object-cover bg-slate-200"
+              onClick={() => setActivePage('profile')}
+              alt="profile"
+            />
           </div>
         </header>
 
-        <div className="animate-fade-in-up w-full">
-           {renderContent()}
-        </div>
+        <div className="w-full">{renderContent()}</div>
       </main>
     </div>
   );

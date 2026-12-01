@@ -1,25 +1,12 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { UserRole } from '../types';
-import { Briefcase, User, ChevronRight, Building2, LayoutGrid } from 'lucide-react';
-import LoginPage from './LoginPage';
+import { Briefcase, User, ChevronRight, Building2 } from 'lucide-react';
 
 interface LandingPageProps {
   onSelectRole: (role: UserRole) => void;
 }
 
 const LandingPage: React.FC<LandingPageProps> = ({ onSelectRole }) => {
-  const [selectedRole, setSelectedRole] = useState<UserRole | null>(null);
-
-  if (selectedRole) {
-    return (
-      <LoginPage 
-        role={selectedRole} 
-        onLogin={() => onSelectRole(selectedRole)} 
-        onBack={() => setSelectedRole(null)} 
-      />
-    );
-  }
-
   return (
     <div className="min-h-screen bg-[#F4F7F6] flex flex-col items-center justify-center p-6 font-sans text-slate-900 relative">
       
@@ -56,7 +43,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onSelectRole }) => {
           
           {/* HR CARD */}
           <button
-            onClick={() => setSelectedRole(UserRole.HR)}
+            onClick={() => onSelectRole(UserRole.HR)}
             className="group flex items-center p-6 bg-white border border-slate-200 hover:border-slate-800 rounded-xl shadow-sm hover:shadow-xl transition-all duration-300 text-left"
           >
             <div className="w-14 h-14 bg-slate-50 border border-slate-100 rounded-lg flex items-center justify-center text-slate-700 group-hover:bg-slate-900 group-hover:text-white transition-colors shrink-0">
@@ -73,7 +60,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onSelectRole }) => {
 
           {/* EMPLOYEE CARD */}
           <button
-            onClick={() => setSelectedRole(UserRole.EMPLOYEE)}
+            onClick={() => onSelectRole(UserRole.EMPLOYEE)}
             className="group flex items-center p-6 bg-white border border-slate-200 hover:border-[#4CAF50] rounded-xl shadow-sm hover:shadow-xl transition-all duration-300 text-left"
           >
             <div className="w-14 h-14 bg-slate-50 border border-slate-100 rounded-lg flex items-center justify-center text-slate-700 group-hover:bg-[#4CAF50] group-hover:text-white transition-colors shrink-0">
